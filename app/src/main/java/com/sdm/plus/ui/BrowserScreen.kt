@@ -98,6 +98,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.sdm.plus.R
 import com.sdm.plus.data.Settings
 import com.sdm.plus.engine.AdBlocker
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.sdm.plus.data.Bookmark
 import com.sdm.plus.data.BrowserStore
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -497,6 +501,9 @@ fun BrowserScreen(
                         settings.databaseEnabled = true
                         settings.textZoom = appSettings.textZoom
                         applyUserAgent(this, desktop)
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
+                            WebViewCompat.addDocumentStartJavaScript(this, CHROME_SHIM_JS, setOf("*"))
+                        }
                         applyDark(this, webDark)
                         setFindListener { active, count, done ->
                             if (done) findResult = if (count == 0) "0/0" else "${active + 1}/$count"
@@ -876,7 +883,44 @@ private fun applyUserAgent(w: WebView, desktop: Boolean) {
         val def = android.webkit.WebSettings.getDefaultUserAgent(w.context)
         s.userAgentString = def.replace("; wv)", ")").replace(Regex("""Version/[\d.]+ """), "")
     }
+    hideWebView(w, desktop)
 }
+
+/**
+ * Sites can also spot an in-app browser by its hidden "brand" (client hints say
+ * "Android WebView") and by the X-Requested-With header carrying the app name.
+ * Make both look exactly like Chrome.
+ */
+private fun hideWebView(w: WebView, desktop: Boolean) {
+    val s = w.settings
+    val full = Regex("""Chrome/([\d.]+)""").find(s.userAgentString)?.groupValues?.get(1) ?: "131.0.0.0"
+    val major = full.substringBefore('.')
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) runCatching {
+        fun brand(name: String, maj: String, f: String) =
+            UserAgentMetadata.BrandVersion.Builder().setBrand(name).setMajorVersion(maj).setFullVersion(f).build()
+        val meta = UserAgentMetadata.Builder()
+            .setBrandVersionList(
+                listOf(
+                    brand("Chromium", major, full),
+                    brand("Google Chrome", major, full),
+                    brand("Not_A Brand", "24", "24.0.0.0"),
+                )
+            )
+            .setFullVersion(full)
+            .setPlatform(if (desktop) "Windows" else "Android")
+            .setMobile(!desktop)
+            .build()
+        WebSettingsCompat.setUserAgentMetadata(s, meta)
+    }
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) runCatching {
+        WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
+    }
+}
+
+/** Chrome has window.chrome; some sites treat its absence as "not a real browser". */
+private const val CHROME_SHIM_JS = """
+if (!window.chrome) { window.chrome = { runtime: {}, app: { isInstalled: false }, csi: function(){}, loadTimes: function(){} }; }
+"""
 
 private val darkSupported: Boolean
     get() = androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.ALGORITHMIC_DARKENING)
