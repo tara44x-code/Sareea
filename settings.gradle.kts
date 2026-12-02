@@ -11,6 +11,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // GeckoView (SDM engine)
+        maven("https://maven.mozilla.org/maven2/")
     }
 }
 

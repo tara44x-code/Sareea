@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.sdm.plus"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.sdm.plus"
         minSdk = 29          // Android 10+
         targetSdk = 35
-        versionCode = 20
-        versionName = "3.8"
+        versionCode = 21
+        versionName = "4.0"
     }
 
     // Fixed key from GitHub secrets (see README): every build is signed the same way,
@@ -91,6 +91,9 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.webkit:webkit:1.12.1")
+
+    // SDM engine: Gecko, the engine inside Firefox (release channel, all CPU types; ABI splits keep each APK to one).
+    implementation("org.mozilla.geckoview:geckoview:+")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // Torrent engine (libtorrent)

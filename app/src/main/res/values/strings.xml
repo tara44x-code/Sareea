@@ -181,4 +181,10 @@
     <string name="subtitle">Subtitle</string>
     <string name="page_problems">Page diagnostics</string>
     <string name="copy_report">Copy report</string>
+    <string name="open_in_sdm">Open with SDM engine</string>
+    <string name="use_webview">Back to WebView engine</string>
+    <string name="sdm_always_site">Always use SDM engine for this site</string>
+    <string name="sdm_default_engine">Use the SDM engine for the browser</string>
+    <string name="sdm_engine_hint">SDM engine = Gecko (the engine inside Firefox). Use it for sites that do not work in the normal browser. Downloads work the same.</string>
+    <string name="sdm_capture_later">Video capture on the SDM engine works on video sites (YouTube, TikTok…). For other sites use ⋮ → Back to WebView engine.</string>
 </resources>

@@ -130,7 +130,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private enum class Screen { MAIN, BROWSER, SETTINGS }
+private enum class Screen { MAIN, BROWSER, SDM_BROWSER, SETTINGS }
 
 private const val GITHUB_URL = "https://github.com/tara44x-code"
 
@@ -148,6 +148,7 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
     val snackbar = remember { SnackbarHostState() }
     val flow = remember { AddFlow(engine, context, scope, snackbar) }
     var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
+    var browserUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var addText by remember { mutableStateOf<String?>(null) }
 
     // Shared link / "open with SDM+" → add dialog, pre-filled.
@@ -174,14 +175,25 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
             BackHandler { screen = Screen.MAIN }
             SettingsScreen(settings) { screen = Screen.MAIN }
         }
-        Screen.BROWSER -> BrowserScreen(engine, settings, flow, null) { screen = Screen.MAIN }
+        Screen.BROWSER -> BrowserScreen(
+            engine, settings, flow, browserUrl,
+            onOpenInSdm = { url -> browserUrl = url; screen = Screen.SDM_BROWSER },
+        ) { screen = Screen.MAIN }
+        Screen.SDM_BROWSER -> SdmBrowserScreen(
+            engine, settings, flow, browserUrl ?: settings.homePage,
+            onBack = { screen = Screen.MAIN },
+            onUseWebView = { url -> browserUrl = url; screen = Screen.BROWSER },
+        )
         Screen.MAIN -> MainScreen(
             engine = engine,
             snackbar = snackbar,
             clipboardUrl = incoming.clipboardUrl,
             flow = flow,
             onAdd = { addText = "" },
-            onOpenBrowser = { screen = Screen.BROWSER },
+            onOpenBrowser = {
+                browserUrl = null
+                screen = if (settings.sdmDefault) Screen.SDM_BROWSER else Screen.BROWSER
+            },
             onOpenSettings = { screen = Screen.SETTINGS },
         )
     }
@@ -716,6 +728,7 @@ private fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
     var autoResume by remember { mutableStateOf(settings.autoResume) }
     var trackers by remember { mutableStateOf(settings.extraTrackers) }
     var adBlock by remember { mutableStateOf(settings.adBlock) }
+    var sdmDefault by remember { mutableStateOf(settings.sdmDefault) }
     var popupBlock by remember { mutableStateOf(settings.popupBlock) }
     var adCount by remember { mutableIntStateOf(com.sdm.plus.engine.AdBlocker.size + com.sdm.plus.engine.FilterEngine.ruleCount) }
     var adUpdating by remember { mutableStateOf(false) }
@@ -799,6 +812,12 @@ private fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
             HorizontalDivider()
 
             Text(stringResource(R.string.browser_section), style = MaterialTheme.typography.titleSmall, color = Neon.Cyan)
+            SwitchRow(stringResource(R.string.sdm_default_engine), sdmDefault) { sdmDefault = it; settings.sdmDefault = it }
+            Text(
+                stringResource(R.string.sdm_engine_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             SwitchRow(stringResource(R.string.set_adblock), adBlock) { adBlock = it; settings.adBlock = it }
             SwitchRow(stringResource(R.string.set_popup), popupBlock) { popupBlock = it; settings.popupBlock = it }
             if (adBlock) {

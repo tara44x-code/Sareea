@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -155,6 +156,7 @@ fun BrowserScreen(
     appSettings: Settings,
     flow: AddFlow,
     startUrl: String?,
+    onOpenInSdm: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -345,6 +347,11 @@ fun BrowserScreen(
                                 IconButton(onClick = { menu = false; showLibrary = true }) { Icon(Icons.Filled.CollectionsBookmark, stringResource(R.string.library)) }
                             }
                             HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.open_in_sdm)) },
+                                leadingIcon = { Icon(Icons.Filled.Public, null, tint = Neon.Magenta) },
+                                onClick = { menu = false; if (pageUrl.startsWith("http")) onOpenInSdm(pageUrl) },
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.library)) },
                                 leadingIcon = { Icon(Icons.Filled.CollectionsBookmark, null) },
@@ -591,6 +598,12 @@ fun BrowserScreen(
                             }
 
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                                // Sites you pinned to the SDM engine open there automatically.
+                                if (hostOf(url) in appSettings.sdmSites) {
+                                    view.stopLoading()
+                                    onOpenInSdm(url)
+                                    return
+                                }
                                 if (hostOf(url) != hostOf(pageUrl)) problems.clear()
                                 if (hostOf(url) != hostOf(pageUrl)) { media.clear(); subs.clear() }
                                 address = url

@@ -181,4 +181,10 @@
     <string name="subtitle">ترجمة</string>
     <string name="page_problems">تشخيص الصفحة</string>
     <string name="copy_report">نسخ التقرير</string>
+    <string name="open_in_sdm">افتح بمحرك SDM</string>
+    <string name="use_webview">رجوع لمحرك WebView</string>
+    <string name="sdm_always_site">دائماً بمحرك SDM لهذا الموقع</string>
+    <string name="sdm_default_engine">استخدم محرك SDM للمتصفح</string>
+    <string name="sdm_engine_hint">محرك SDM = محرك فايرفوكس. استخدمه للمواقع اللي ما تشتغل بالمتصفح العادي. التحميل يشتغل بنفس الطريقة.</string>
+    <string name="sdm_capture_later">التقاط الفيديو بمحرك SDM يشتغل بمواقع الفيديو (يوتيوب، تيك توك…). بالمواقع الثانية استخدم ⋮ ← رجوع لمحرك WebView.</string>
 </resources>

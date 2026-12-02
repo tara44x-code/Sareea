@@ -95,4 +95,14 @@ class Settings(context: Context) {
     var textZoom: Int
         get() = p.getInt("textZoom", 100)
         set(v) = p.edit().putInt("textZoom", v.coerceIn(50, 200)).apply()
+
+    /** Built-in browser starts on the SDM engine (Gecko) instead of Android WebView. */
+    var sdmDefault: Boolean
+        get() = p.getBoolean("sdmDefault", false)
+        set(v) = p.edit().putBoolean("sdmDefault", v).apply()
+
+    /** Sites that always open on the SDM engine. */
+    var sdmSites: Set<String>
+        get() = p.getStringSet("sdmSites", emptySet())?.toSet() ?: emptySet()
+        set(v) = p.edit().putStringSet("sdmSites", v).apply()
 }
