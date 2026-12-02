@@ -3,7 +3,20 @@
 // cookies the player used, so the download is accepted by the server.
 "use strict";
 
-const port = browser.runtime.connectNative("sdm");
+// Connect lazily and reconnect if the app was not listening yet (or the port dropped).
+let port = null;
+function send(msg) {
+  if (!port) {
+    try {
+      port = browser.runtime.connectNative("sdm");
+      port.onDisconnect.addListener(() => { port = null; });
+    } catch (e) {
+      port = null;
+      return;
+    }
+  }
+  try { send(msg); } catch (e) { port = null; }
+}
 
 const MEDIA_EXT = /\.(mp4|webm|mkv|mov|m4v|3gp|mp3|m4a|aac|ogg|opus|flac|m3u8|mpd)(\?|#|$)/i;
 const SUB_EXT = /\.(srt|vtt|ass|ssa)(\?|#|$)/i;
@@ -23,7 +36,7 @@ browser.webRequest.onSendHeaders.addListener(
     if (sent.size > 3000) sent.delete(sent.keys().next().value);
     // Pages and frames: remember sign-in for downloads started from them.
     if (d.type === "main_frame" || d.type === "sub_frame") {
-      port.postMessage({ kind: "req", url: d.url, referer: info.referer, cookie: info.cookie });
+      send({ kind: "req", url: d.url, referer: info.referer, cookie: info.cookie });
     }
   },
   { urls: ["<all_urls>"] },
@@ -55,7 +68,7 @@ browser.webRequest.onHeadersReceived.addListener(
       kind = "media";
     }
     if (!kind) return;
-    port.postMessage({
+    send({
       kind, url, mime, size,
       referer: info.referer, cookie: info.cookie,
       frame: d.documentUrl || d.originUrl || "",
@@ -67,5 +80,5 @@ browser.webRequest.onHeadersReceived.addListener(
 
 // From the page script: players' real resolution/length and subtitle tracks.
 browser.runtime.onMessage.addListener((m) => {
-  port.postMessage(m);
+  send(m);
 });

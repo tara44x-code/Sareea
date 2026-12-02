@@ -12,7 +12,7 @@ android {
         applicationId = "com.sdm.plus"
         minSdk = 29          // Android 10+
         targetSdk = 35
-        versionCode = 22
+        versionCode = 23
         versionName = "4.1"
     }
 
