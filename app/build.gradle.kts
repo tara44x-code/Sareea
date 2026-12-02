@@ -93,7 +93,8 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
 
     // SDM engine: Gecko, the engine inside Firefox (release channel, all CPU types; ABI splits keep each APK to one).
-    implementation("org.mozilla.geckoview:geckoview:+")
+    // Newest GeckoView needs compileSdk 37 + AGP 9; stay on a 14x release until the build is moved to AGP 9.
+    implementation("org.mozilla.geckoview:geckoview:[145.0,150.0)")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // Torrent engine (libtorrent)
