@@ -126,6 +126,8 @@ object VideoCapture {
         userAgent: String?,
         iframes: List<String> = emptyList(),
         referers: Map<String, String> = emptyMap(),
+        cookies: Map<String, String> = emptyMap(),
+        knownSizes: Map<String, Long> = emptyMap(),
     ): List<Found> = coroutineScope {
         val duration = dom.maxOfOrNull { it.duration }?.takeIf { it > 0 } ?: 0.0
         val domByUrl = dom.filter { it.src.startsWith("http") }.associateBy { it.src }
@@ -148,9 +150,15 @@ object VideoCapture {
             async {
                 // Video servers often accept requests only from their own player: use the referer it used.
                 val ref = referers[u] ?: pageUrl
+                val ck = cookies[u] ?: cookie
+                val known = knownSizes[u] ?: 0L
                 runCatching {
-                    if (isStream(u)) streamQualities(u, cookie, userAgent, ref, duration, playing)
-                    else listOfNotNull(fileInfo(u, cookie, userAgent, ref, domByUrl[u], playing))
+                    if (isStream(u)) streamQualities(u, ck, userAgent, ref, duration, playing)
+                    // The SDM engine already saw this file's real size: no need to ask the server.
+                    else if (known > 150_000) listOf(
+                        Found(guessQuality(u, domByUrl[u], playing), extOf(u).uppercase().ifEmpty { "MP4" }, known, false, u, Source.PAGE)
+                    )
+                    else listOfNotNull(fileInfo(u, ck, userAgent, ref, domByUrl[u], playing))
                 }.map { list -> list.map { it.copy(referer = ref) } }.getOrElse {
                     // Could not inspect it, but it is still a real media file: list it anyway.
                     listOf(Found(guessQuality(u, domByUrl[u], playing), if (isStream(u)) "MP4" else extOf(u).uppercase().ifEmpty { "MP4" }, 0, false, u, if (isStream(u)) Source.STREAM else Source.PAGE, referer = ref))

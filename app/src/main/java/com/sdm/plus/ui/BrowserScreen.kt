@@ -943,7 +943,7 @@ private fun applyDark(w: WebView, on: Boolean) {
     if (darkSupported) runCatching { androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(w.settings, on) }
 }
 
-private sealed interface Capture {
+internal sealed interface Capture {
     data object Loading : Capture
     data class Message(val text: Int) : Capture
     data class Result(
@@ -953,7 +953,7 @@ private sealed interface Capture {
     ) : Capture
 }
 
-private fun qualityText(q: Int, label: String?): String = when {
+internal fun qualityText(q: Int, label: String?): String = when {
     label != null && q == 0 -> label
     q == Int.MAX_VALUE -> "BEST"
     q < 0 -> "M4A"
@@ -964,7 +964,7 @@ private fun qualityText(q: Int, label: String?): String = when {
 }
 
 @Composable
-private fun CaptureDialog(
+internal fun CaptureDialog(
     found: List<VideoCapture.Found>,
     subs: List<Pair<String, String>>,
     onDismiss: () -> Unit,
@@ -1094,7 +1094,7 @@ private val subtitleExt = setOf("srt", "vtt", "ass", "ssa", "sub")
 private fun isSubtitleUrl(url: String): Boolean =
     url.startsWith("http") && (extOf(url) in subtitleExt || Regex("""[./_-](srt|vtt)(\?|$)""").containsMatchIn(url.lowercase()))
 
-private fun safeName(t: String): String = t.take(80).replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "video" }
+internal fun safeName(t: String): String = t.take(80).replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "video" }
 
 /** Guess the language from names like movie.ar.srt, arabic.vtt, sub_en.vtt. */
 private fun langFromUrl(url: String): String? {
@@ -1107,7 +1107,7 @@ private fun langFromUrl(url: String): String? {
 }
 
 /** movie.ar.srt — same name as the video so players load it automatically. */
-private fun subName(base: String, url: String, label: String): String {
+internal fun subName(base: String, url: String, label: String): String {
     val ext = VideoCapture.extOf(url).takeIf { it in subtitleExt } ?: "srt"
     val lang = when {
         label.isNotBlank() -> label.take(12).replace(Regex("[^\\p{L}\\p{N}]"), "")

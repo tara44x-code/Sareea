@@ -83,6 +83,12 @@ import com.sdm.plus.engine.AdBlocker
 import com.sdm.plus.engine.DownloadEngine
 import com.sdm.plus.engine.FileUtils
 import com.sdm.plus.engine.GeckoEngine
+import com.sdm.plus.engine.GeckoCapture
+import com.sdm.plus.engine.VideoCapture
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.sdm.plus.engine.MediaSupport
 import com.sdm.plus.engine.TorrentSupport
 import com.sdm.plus.model.Status
@@ -128,7 +134,10 @@ fun SdmBrowserScreen(
     val caughtMsg = stringResource(R.string.catch_started)
     val copiedMsg = stringResource(R.string.link_copied)
     val generalName = stringResource(R.string.folder_general)
-    val captureLater = stringResource(R.string.sdm_capture_later)
+    val scope = rememberCoroutineScope()
+    var found by remember { mutableIntStateOf(0) }
+    var capture by remember { mutableStateOf<Capture?>(null) }
+    var cookiesForPick by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     fun hostOf(url: String?) = runCatching { Uri.parse(url).host?.lowercase()?.removePrefix("www.") }.getOrNull()
 
@@ -141,6 +150,13 @@ fun SdmBrowserScreen(
         ).apply { open(GeckoEngine.runtime(context)) }
     }
 
+    DisposableEffect(Unit) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        GeckoCapture.reset()
+        GeckoCapture.onChange = { main.post { found = GeckoCapture.mediaCount() } }
+        onDispose { GeckoCapture.onChange = null }
+    }
+
     DisposableEffect(session) {
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(
@@ -148,6 +164,8 @@ fun SdmBrowserScreen(
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean,
             ) {
                 if (url != null && url.startsWith("http")) {
+                    // New site: forget the files found on the previous one.
+                    if (hostOf(url) != hostOf(pageUrl)) GeckoCapture.reset()
                     address = url
                     pageUrl = url
                 }
@@ -209,7 +227,9 @@ fun SdmBrowserScreen(
                     currentFlow.submit(listOf(url))
                     return
                 }
-                engine.addHttp(url, name, null, pageUrl, null)
+                // The sign-in and referer the engine used for this download (from the capture extension).
+                val h = GeckoCapture.headersFor(url)
+                engine.addHttp(url, name, h?.cookie?.ifBlank { null }, h?.referer?.ifBlank { null } ?: pageUrl, null)
                 Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
             }
         }
@@ -365,7 +385,7 @@ fun SdmBrowserScreen(
             }
             // Capture: on video sites, the same full quality list as sharing a link.
             BadgedBox(
-                badge = {},
+                badge = { if (found > 0) Badge(containerColor = Neon.Cyan, contentColor = Neon.Night) { Text("$found") } },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             ) {
                 Box(
@@ -375,8 +395,29 @@ fun SdmBrowserScreen(
                         .clip(CircleShape)
                         .background(Brush.linearGradient(listOf(Neon.Magenta, Neon.Violet)))
                         .clickable {
-                            if (MediaSupport.isMediaSite(pageUrl)) currentFlow.submit(listOf(pageUrl), forceMedia = true)
-                            else Toast.makeText(context, captureLater, Toast.LENGTH_LONG).show()
+                            if (MediaSupport.isMediaSite(pageUrl)) {
+                                currentFlow.submit(listOf(pageUrl), forceMedia = true)
+                            } else {
+                                // Files the player loaded (any frame), with real sizes, referer and sign-in.
+                                capture = Capture.Loading
+                                val snap = GeckoCapture.snapshot()
+                                val pu = pageUrl
+                                val title = pageTitle
+                                scope.launch {
+                                    val list = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            VideoCapture.analyze(
+                                                context, pu, snap.media.map { it.url }, snap.dom,
+                                                snap.cookies[pu], null, emptyList(), snap.referers, snap.cookies, snap.sizes,
+                                            )
+                                        }.getOrDefault(emptyList())
+                                    }
+                                    if (capture == Capture.Loading) {
+                                        capture = Capture.Result(pu, title, null, list, snap.referers, snap.subs)
+                                        cookiesForPick = snap.cookies
+                                    }
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -410,6 +451,58 @@ fun SdmBrowserScreen(
                 onOpen = { url -> showLibrary = false; session.loadUri(url) },
                 onClose = { showLibrary = false },
             )
+        }
+    }
+
+    when (val c = capture) {
+        null, is Capture.Message -> {}
+        Capture.Loading -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { capture = null },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), color = Neon.Cyan)
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(16.dp))
+                    Text(stringResource(R.string.capture_searching))
+                }
+            },
+            confirmButton = {},
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { capture = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+        is Capture.Result -> CaptureDialog(
+            c.found, c.subs,
+            onDismiss = { capture = null },
+            onPickSub = { (url, label) ->
+                capture = null
+                val base = safeName(c.title.ifBlank { "subtitle" })
+                engine.addHttp(url, subName(base, url, label), cookiesForPick[url], c.referers[url] ?: c.pageUrl, null)
+                Toast.makeText(context, String.format(caughtMsg, subName(base, url, label)), Toast.LENGTH_SHORT).show()
+            },
+        ) { f, withSubs ->
+            capture = null
+            val title = c.title.ifBlank { null }
+            if (withSubs) {
+                val base = safeName(title ?: FileUtils.nameFrom(null, f.url, null).substringBeforeLast('.'))
+                c.subs.forEach { (url, label) ->
+                    engine.addHttp(url, subName(base, url, label), cookiesForPick[url], c.referers[url] ?: c.pageUrl, null)
+                }
+            }
+            val ref = f.referer ?: c.referers[f.url] ?: c.pageUrl
+            val ck = cookiesForPick[f.url]
+            when (f.source) {
+                VideoCapture.Source.PAGE -> {
+                    val name = title?.let { t -> safeName(t) + "." + f.ext.lowercase() }
+                    engine.addHttp(f.url, name, ck, ref, null)
+                }
+                VideoCapture.Source.STREAM -> engine.addMedia(
+                    f.url, MediaSupport.BEST, qualityText(f.quality, f.label), title,
+                    cookie = ck, referer = ref,
+                )
+                VideoCapture.Source.SITE -> engine.addMedia(
+                    f.url, f.ytFormat ?: MediaSupport.BEST, f.label ?: "BEST", title,
+                    cookie = ck, referer = c.pageUrl,
+                )
+            }
+            Toast.makeText(context, String.format(caughtMsg, title ?: FileUtils.nameFrom(null, f.url, null)), Toast.LENGTH_SHORT).show()
         }
     }
 

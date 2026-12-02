@@ -1,0 +1,31 @@
+// Reads the players on the page (also inside embedded frames):
+// file, real width/height, length, and subtitle tracks.
+(function () {
+  "use strict";
+  let last = "";
+  function scan() {
+    const videos = [];
+    document.querySelectorAll("video").forEach((v) => {
+      videos.push({
+        src: v.currentSrc || v.src || "",
+        w: v.videoWidth || 0,
+        h: v.videoHeight || 0,
+        d: isFinite(v.duration) ? v.duration : 0,
+      });
+    });
+    const tracks = [];
+    document.querySelectorAll("track[src]").forEach((t) => {
+      tracks.push({ src: t.src, label: t.label || t.srclang || "" });
+    });
+    if (!videos.length && !tracks.length) return;
+    const msg = { kind: "dom", page: location.href, top: window === window.top, videos, tracks };
+    const key = JSON.stringify(msg);
+    if (key === last) return;
+    last = key;
+    browser.runtime.sendMessage(msg).catch(() => {});
+  }
+  document.addEventListener("loadedmetadata", scan, true);
+  document.addEventListener("play", scan, true);
+  setTimeout(scan, 1500);
+  setTimeout(scan, 5000);
+})();
