@@ -73,6 +73,17 @@ class DownloadEngine(
         .retryOnConnectionFailure(true)
         .build()
 
+    /**
+     * For the file parts: HTTP/1.1 so each connection is a real separate connection
+     * (with HTTP/2 the server puts all of them in one, and many connections give no extra speed),
+     * and a pool big enough to reuse all of them between parts.
+     */
+    private val partsClient = client.newBuilder()
+        .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+        .connectionPool(okhttp3.ConnectionPool(40, 2, TimeUnit.MINUTES))
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
     private val limiter = SpeedLimiter { settings.speedLimitKBps }
 
     private val _items = MutableStateFlow(
@@ -519,8 +530,17 @@ class DownloadEngine(
             edit(id) { it.copy(status = Status.DOWNLOADING) }
 
             coroutineScope {
-                item.segments.forEachIndexed { i, seg ->
-                    if (!seg.isDone) launch { downloadSegment(id, item, temp, i, seg, rr) }
+                // Many small parts, a fixed number of connections: when a connection finishes its part
+                // it takes the next one, so the end is not left to one slow connection.
+                val queue = java.util.concurrent.ConcurrentLinkedQueue(item.segments.indices.filter { !item.segments[it].isDone })
+                val workers = min(settings.connections, queue.size).coerceAtLeast(if (queue.isEmpty()) 0 else 1)
+                repeat(workers) {
+                    launch {
+                        while (true) {
+                            val i = queue.poll() ?: break
+                            downloadSegment(id, item, temp, i, item.segments[i], rr)
+                        }
+                    }
                 }
             }
 
@@ -571,25 +591,39 @@ class DownloadEngine(
             try {
                 val b = Request.Builder().url(item.url).withHeaders(item)
                 if (r.resumable) b.header("Range", "bytes=$from-${seg.end}")
-                withCall(id, client.newCall(b.build())) { resp ->
+                withCall(id, (if (r.resumable) partsClient else client).newCall(b.build())) { resp ->
                     if (r.resumable && resp.code != 206) throw IOException("Server ignored range request (HTTP ${resp.code})")
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                     val input = resp.body?.byteStream() ?: throw IOException("Empty response")
                     RandomAccessFile(file, "rw").use { raf ->
                         raf.seek(from)
-                        val buf = ByteArray(64 * 1024)
+                        // Collect up to 256 KB before writing: far fewer disk writes than one per network read.
+                        val buf = ByteArray(256 * 1024)
+                        var filled = 0
                         var pos = from
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val want = if (seg.end >= 0) min(buf.size.toLong(), seg.end - pos + 1).toInt() else buf.size
-                            if (want <= 0) break
-                            val n = input.read(buf, 0, want)
-                            if (n < 0) break
-                            raf.write(buf, 0, n)
-                            pos += n
-                            r.done.addAndGet(index, n.toLong())
-                            r.bytesCounter.addAndGet(n.toLong())
-                            limiter.acquire(n)
+                        fun writeOut() {
+                            if (filled == 0) return
+                            raf.write(buf, 0, filled)
+                            // Counted as done only once it is on disk, so resuming never skips missing bytes.
+                            r.done.addAndGet(index, filled.toLong())
+                            filled = 0
+                        }
+                        try {
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val left = if (seg.end >= 0) seg.end - pos + 1 else Long.MAX_VALUE
+                                if (left <= 0) break
+                                val want = min((buf.size - filled).toLong(), left).toInt()
+                                val n = input.read(buf, filled, want)
+                                if (n < 0) break
+                                filled += n
+                                pos += n
+                                r.bytesCounter.addAndGet(n.toLong())
+                                limiter.acquire(n)
+                                if (filled == buf.size) writeOut()
+                            }
+                        } finally {
+                            writeOut()
                         }
                     }
                 }
@@ -640,8 +674,9 @@ class DownloadEngine(
     }
 
     private fun split(total: Long, wanted: Int): List<Segment> {
-        val minPart = 512L * 1024 // no point splitting into pieces smaller than 512 KB
-        val parts = wanted.coerceIn(1, 32).toLong().coerceAtMost(max(1L, total / minPart))
+        // About 4 parts per connection (at least 1 MB each): connections that finish early take the next part.
+        val minPart = 1024L * 1024
+        val parts = (wanted.coerceIn(1, 32) * 4L).coerceAtMost(128).coerceAtMost(max(1L, total / minPart))
         val size = total / parts
         return (0L until parts).map { i ->
             val s = i * size
@@ -802,6 +837,10 @@ class DownloadEngine(
         fun buildRequest(attempt: MediaSupport.Attempt): YoutubeDLRequest {
             val req = YoutubeDLRequest(item.url)
                 .addOption("--no-mtime")
+                // Streams (HLS/DASH) come in many small pieces: fetch several at once.
+                .addOption("--concurrent-fragments", settings.connections.coerceIn(1, 8).toString())
+                .addOption("--retries", "10")
+                .addOption("--fragment-retries", "10")
                 .addOption("--newline")
             if (item.playlist) {
                 item.playlistItems?.let { req.addOption("--playlist-items", it) }

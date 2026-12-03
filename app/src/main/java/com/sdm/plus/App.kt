@@ -22,6 +22,10 @@ class App : Application() {
         super.onCreate()
         instance = this
         settings = Settings(this)
+        // The SDM engine (GeckoView) runs web pages in its own processes, and Android starts this class
+        // in each of them too. Only the app's main process may run downloads, torrents and checks:
+        // in the others they used to duplicate downloads, and the update check crashed the page (white page).
+        if (Application.getProcessName() != packageName) return
         TorrentSupport.init(this)
         com.sdm.plus.engine.AdBlocker.init(this)
         com.sdm.plus.engine.FilterEngine.init(this)
