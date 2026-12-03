@@ -10,6 +10,9 @@ import java.io.File
 class PlayerPrefs(private val ctx: Context) {
     private val p = ctx.getSharedPreferences("player", Context.MODE_PRIVATE)
 
+    /** Keys pasted on a phone can carry spaces, line breaks or invisible direction marks: keep only the key. */
+    private fun cleanKey(v: String) = v.filterNot { it.isWhitespace() || it in '\u200B'..'\u200F' || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' || it == '\uFEFF' }
+
     // ---------------------------------------------------------------- subtitle look
     var subSize: Float
         get() = p.getFloat("subSize", 20f)
@@ -76,7 +79,7 @@ class PlayerPrefs(private val ctx: Context) {
     // ---------------------------------------------------------------- OpenSubtitles
     var osApiKey: String
         get() = p.getString("osKey", "").orEmpty()
-        set(v) = p.edit().putString("osKey", v.trim()).apply()
+        set(v) = p.edit().putString("osKey", cleanKey(v)).apply()
 
     var osUser: String
         get() = p.getString("osUser", "").orEmpty()
@@ -93,12 +96,12 @@ class PlayerPrefs(private val ctx: Context) {
     /** SubSource.net key (Profile → API). */
     var ssKey: String
         get() = p.getString("ssKey", "").orEmpty()
-        set(v) = p.edit().putString("ssKey", v.trim()).apply()
+        set(v) = p.edit().putString("ssKey", cleanKey(v)).apply()
 
     /** SubDL.com key (Account → API). */
     var sdlKey: String
         get() = p.getString("sdlKey", "").orEmpty()
-        set(v) = p.edit().putString("sdlKey", v.trim()).apply()
+        set(v) = p.edit().putString("sdlKey", cleanKey(v)).apply()
 
     var subLangs: String
         get() = p.getString("subLangs", "ar,en").orEmpty()

@@ -338,4 +338,9 @@
     <string name="p_sdl_hint">Large library. Sign in → Panel → API → copy the key.</string>
     <string name="p_get_key">Get key</string>
     <string name="p_all">All</string>
+    <string name="p_err_key">the site did not accept the key. Copy it again with the site\'s copy button (or make a new one) and paste it under Account.</string>
+    <string name="p_err_blocked">cannot reach the site (blocked by your internet provider, or no internet).</string>
+    <string name="p_err_limit">today\'s limit is used up; try tomorrow or use another site.</string>
+    <string name="p_err_timeout">the site did not answer in time; try again.</string>
+    <string name="p_err_masked">this is the shortened form of the key (with …). Use the copy button on the site.</string>
 </resources>

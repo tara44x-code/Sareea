@@ -756,12 +756,15 @@ private fun OnlineSubsDialog(a: PlayerActivity, onClose: () -> Unit) {
 
                     KeySection("SubSource", stringResource(R.string.p_ss_hint), "https://subsource.net", ::open)
                     OutlinedTextField(ssKey, { ssKey = it }, label = { Text("SubSource API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    KeyPreview(ssKey)
 
                     KeySection("SubDL", stringResource(R.string.p_sdl_hint), "https://subdl.com", ::open)
                     OutlinedTextField(sdlKey, { sdlKey = it }, label = { Text("SubDL API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    KeyPreview(sdlKey)
 
                     KeySection("OpenSubtitles", stringResource(R.string.p_os_setup), "https://www.opensubtitles.com/en/consumers", ::open)
                     OutlinedTextField(osKey, { osKey = it }, label = { Text("OpenSubtitles API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    KeyPreview(osKey)
                     OutlinedTextField(user, { user = it }, label = { Text(stringResource(R.string.p_os_user)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         pass, { pass = it }, label = { Text(stringResource(R.string.p_os_pass)) }, singleLine = true,
@@ -790,8 +793,21 @@ private fun OnlineSubsDialog(a: PlayerActivity, onClose: () -> Unit) {
                     }
                     if (busy) CircularProgressIndicator(Modifier.padding(12.dp))
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    val eKey = stringResource(R.string.p_err_key)
+                    val eBlocked = stringResource(R.string.p_err_blocked)
+                    val eLimit = stringResource(R.string.p_err_limit)
+                    val eTimeout = stringResource(R.string.p_err_timeout)
+                    val eMasked = stringResource(R.string.p_err_masked)
                     errors.forEach { (site, msg) ->
-                        Text("$site: $msg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                        val text = when (msg) {
+                            "KEY" -> eKey
+                            "BLOCKED" -> eBlocked
+                            "LIMIT" -> eLimit
+                            "TIMEOUT" -> eTimeout
+                            "MASKED" -> eMasked
+                            else -> msg
+                        }
+                        Text("$site: $text", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     results?.let { all ->
                         val sites = all.map { it.source }.distinct()
@@ -837,6 +853,20 @@ private fun OnlineSubsDialog(a: PlayerActivity, onClose: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Start and end of the saved key and its length, to compare with the key shown on the site. */
+@Composable
+private fun KeyPreview(raw: String) {
+    val k = raw.filterNot { it.isWhitespace() || it in '\u200B'..'\u200F' || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' || it == '\uFEFF' }
+    if (k.isEmpty()) return
+    val shown = if (k.length > 16) k.take(8) + "\u2026" + k.takeLast(8) else k
+    val bad = k.contains("...") || k.contains('\u2026')
+    Text(
+        (if (bad) stringResource(R.string.p_err_masked) + "  " else "") + "\u2066" + shown + "\u2069 \u2022 " + k.length,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

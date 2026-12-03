@@ -338,4 +338,9 @@
     <string name="p_sdl_hint">مكتبة كبيرة. سجّل دخول ← Panel ← API ← انسخ المفتاح.</string>
     <string name="p_get_key">جيب مفتاح</string>
     <string name="p_all">الكل</string>
+    <string name="p_err_key">الموقع ما قبل المفتاح. انسخه من جديد بزر النسخ بالموقع (أو سوّي مفتاح جديد) والصگه من «الحساب».</string>
+    <string name="p_err_blocked">ما گدرت أوصل للموقع (محجوب من شركة الإنترنت أو ماكو نت).</string>
+    <string name="p_err_limit">خلص الحد اليومي، جرّب باچر أو استخدم موقع ثاني.</string>
+    <string name="p_err_timeout">الموقع ما ردّ بالوقت، جرّب مرة ثانية.</string>
+    <string name="p_err_masked">هذا شكل المفتاح المختصر (بيه …). استخدم زر النسخ بالموقع.</string>
 </resources>

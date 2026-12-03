@@ -40,12 +40,23 @@ class SubSearch(private val prefs: PlayerPrefs) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
+        .dns(SafeDns)
         .build()
     private val ua = "SDMPlus v4"
     private val json = "application/json".toMediaType()
 
     private fun langs(): List<String> =
         prefs.subLangs.split(',', ' ', ';').map { it.trim().lowercase() }.filter { it.length in 2..3 }.ifEmpty { listOf("ar", "en") }
+
+    /** Errors as short codes the screen turns into plain words. */
+    private fun explain(e: Throwable): String = when {
+        e is java.net.UnknownHostException -> "BLOCKED"
+        e.message == "MASKED" -> "MASKED"
+        e.message?.startsWith("401") == true || e.message?.startsWith("403") == true -> "KEY"
+        e.message?.startsWith("429") == true -> "LIMIT"
+        e is java.net.SocketTimeoutException -> "TIMEOUT"
+        else -> e.message ?: e.javaClass.simpleName
+    }
 
     fun hasAnyKey() = prefs.ssKey.isNotBlank() || prefs.sdlKey.isNotBlank() || prefs.osApiKey.isNotBlank()
 
@@ -63,7 +74,7 @@ class SubSearch(private val prefs: PlayerPrefs) {
         val hits = mutableListOf<Hit>()
         val errors = LinkedHashMap<String, String>()
         for ((name, task) in results) {
-            task.get().onSuccess { hits += it }.onFailure { errors[name] = it.message ?: it.javaClass.simpleName }
+            task.get().onSuccess { hits += it }.onFailure { errors[name] = explain(it) }
         }
         // Your languages first (in the order you wrote them), then by site.
         val order = langs()
@@ -132,6 +143,8 @@ class SubSearch(private val prefs: PlayerPrefs) {
         ssLangName.entries.firstOrNull { it.value.equals(name, true) }?.key ?: name.take(2).lowercase()
 
     private fun subSource(query: String): List<Hit> {
+        // The site shows keys shortened with "…": that form does not work.
+        if (prefs.ssKey.contains("...") || prefs.ssKey.contains('\u2026')) throw IllegalStateException("MASKED")
         val h = mapOf("X-API-Key" to prefs.ssKey)
         val base = "https://api.subsource.net/api/v1"
         val found = getJson("$base/movies/search?searchType=text&q=${enc(query)}", h)
@@ -284,5 +297,35 @@ object SubText {
         val letters = asArabic.count { it.isLetter() }
         val arabic = asArabic.count { it in '؀'..'ۿ' }
         return if (letters > 0 && arabic * 3 > letters) asArabic else String(bytes, Charset.forName("windows-1252"))
+    }
+}
+
+/**
+ * Name lookup that still works when the internet provider blocks a site's name:
+ * the phone's normal lookup first, then Cloudflare and Google over HTTPS.
+ */
+object SafeDns : okhttp3.Dns {
+    private val bootstrap = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+
+    private val doh: List<okhttp3.dnsoverhttps.DnsOverHttps> by lazy {
+        listOf(
+            okhttp3.dnsoverhttps.DnsOverHttps.Builder().client(bootstrap)
+                .url(okhttp3.HttpUrl.Builder().scheme("https").host("cloudflare-dns.com").addPathSegment("dns-query").build())
+                .bootstrapDnsHosts(java.net.InetAddress.getByName("1.1.1.1"), java.net.InetAddress.getByName("1.0.0.1"))
+                .build(),
+            okhttp3.dnsoverhttps.DnsOverHttps.Builder().client(bootstrap)
+                .url(okhttp3.HttpUrl.Builder().scheme("https").host("dns.google").addPathSegment("dns-query").build())
+                .bootstrapDnsHosts(java.net.InetAddress.getByName("8.8.8.8"), java.net.InetAddress.getByName("8.8.4.4"))
+                .build(),
+        )
+    }
+
+    override fun lookup(hostname: String): List<java.net.InetAddress> {
+        val system = runCatching { okhttp3.Dns.SYSTEM.lookup(hostname) }
+        system.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        for (d in doh) {
+            runCatching { d.lookup(hostname) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        throw system.exceptionOrNull() ?: java.net.UnknownHostException(hostname)
     }
 }
