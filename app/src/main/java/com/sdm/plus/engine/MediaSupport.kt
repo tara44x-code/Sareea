@@ -211,6 +211,56 @@ object MediaSupport {
         return hasPlaylist(url) && u.getQueryParameter("v") == null && !url.contains("youtu.be/")
     }
 
+    data class Entry(val index: Int, val title: String, val durationSec: Int)
+    data class Playlist(val title: String, val entries: List<Entry>)
+
+    /** The videos in a playlist (titles only, fast: pages are not opened one by one). */
+    fun playlistEntries(ctx: Context, url: String): Playlist {
+        ensureInit(ctx)
+        var lastError: Exception? = null
+        for (attempt in attemptsFor(url)) {
+            try {
+                val req = YoutubeDLRequest(url)
+                    .addOption("--yes-playlist")
+                    .addOption("--flat-playlist")
+                    .addOption("-J")
+                applyAttempt(req, ctx, url, attempt)
+                val out = YoutubeDL.getInstance().execute(req).out
+                val o = org.json.JSONObject(out.substring(out.indexOf('{')))
+                val arr = o.optJSONArray("entries") ?: org.json.JSONArray()
+                val entries = (0 until arr.length()).mapNotNull { i ->
+                    val e = arr.optJSONObject(i) ?: return@mapNotNull null
+                    Entry(
+                        index = i + 1,
+                        title = e.optString("title").takeIf { it.isNotBlank() && it != "null" } ?: "#${i + 1}",
+                        durationSec = e.optDouble("duration", 0.0).let { if (it.isNaN()) 0 else it.toInt() },
+                    )
+                }
+                if (entries.isEmpty()) throw IllegalStateException("empty playlist")
+                worked(url, attempt)
+                return Playlist(o.optString("title").takeIf { it.isNotBlank() && it != "null" } ?: "Playlist", entries)
+            } catch (e: Exception) {
+                lastError = e
+                if (!isSignInError(e)) break
+            }
+        }
+        throw lastError ?: IllegalStateException("playlist")
+    }
+
+    /** [1,2,3,5,7,8] → "1-3,5,7-8" (what yt-dlp --playlist-items accepts). */
+    fun itemsSpec(indexes: List<Int>): String {
+        val s = indexes.sorted()
+        val parts = mutableListOf<String>()
+        var i = 0
+        while (i < s.size) {
+            var j = i
+            while (j + 1 < s.size && s[j + 1] == s[j] + 1) j++
+            parts += if (j > i) "${s[i]}-${s[j]}" else "${s[i]}"
+            i = j + 1
+        }
+        return parts.joinToString(",")
+    }
+
     /** Quality list used for whole playlists (no per-video info needed). */
     fun genericChoices(): List<Choice> = listOf(
         Choice("BEST", BEST, 0, "MP4"),

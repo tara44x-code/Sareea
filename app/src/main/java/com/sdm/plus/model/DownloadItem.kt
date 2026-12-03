@@ -64,6 +64,10 @@ data class DownloadItem(
     val urlChanged: Boolean = false,
     // How many times it was resumed automatically after the network came back
     val autoRetries: Int = 0,
+    // Start automatically at this time (epoch ms); 0 = not scheduled
+    val scheduledAt: Long = 0,
+    // MEDIA playlist: only these videos ("1,3,5-7"); null = all
+    val playlistItems: String? = null,
 ) {
     val progress: Float
         get() = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f

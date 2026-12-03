@@ -12,8 +12,8 @@ android {
         applicationId = "com.sdm.plus"
         minSdk = 29          // Android 10+
         targetSdk = 35
-        versionCode = 24
-        versionName = "4.2"
+        versionCode = 25
+        versionName = "4.3"
     }
 
     // Fixed key from GitHub secrets (see README): every build is signed the same way,
@@ -93,6 +93,11 @@ dependencies {
     // Newest GeckoView needs compileSdk 37 + AGP 9; stay on a 14x release until the build is moved to AGP 9.
     implementation("org.mozilla.geckoview:geckoview:[145.0,150.0)")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // SDM player (ExoPlayer)
+    val media3 = "1.5.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
 
     // Torrent engine (libtorrent)
     val lt4j = "2.1.0-38"

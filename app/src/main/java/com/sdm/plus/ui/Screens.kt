@@ -19,6 +19,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +68,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -142,6 +144,9 @@ class Incoming {
     val text = mutableStateOf<String?>(null)
     val torrent = mutableStateOf<ByteArray?>(null)
     val clipboardUrl = mutableStateOf<String?>(null)
+    // From the widget / notification / quick tile
+    val openBrowser = mutableStateOf(false)
+    val download = mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -161,6 +166,24 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
             screen = Screen.MAIN
             addText = text
             incoming.text.value = null
+        }
+    }
+    // Widget "Browser" button.
+    val wantBrowser = incoming.openBrowser.value
+    LaunchedEffect(wantBrowser) {
+        if (wantBrowser) {
+            browserUrl = null
+            screen = if (settings.sdmDefault) Screen.SDM_BROWSER else Screen.BROWSER
+            incoming.openBrowser.value = false
+        }
+    }
+    // Copied video/torrent link from the widget → straight to the quality / file picker.
+    val quick = incoming.download.value
+    LaunchedEffect(quick) {
+        if (quick != null) {
+            screen = Screen.MAIN
+            flow.submit(listOf(quick))
+            incoming.download.value = null
         }
     }
     // .torrent file opened from the phone → file picker.
@@ -231,6 +254,20 @@ private fun MainScreen(
     val requestDelete = rememberDeleteRequester(engine)
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
+    var scheduleAll by remember { mutableStateOf(false) }
+    val scheduledMsg = stringResource(R.string.scheduled_ok)
+    val nothingMsg = stringResource(R.string.schedule_nothing)
+    if (scheduleAll) {
+        ScheduleDialog(onDismiss = { scheduleAll = false }) { at ->
+            scheduleAll = false
+            val ids = all.filter { it.status != Status.COMPLETED }.map { it.id }
+            if (ids.isEmpty()) Toast.makeText(context, nothingMsg, Toast.LENGTH_SHORT).show()
+            else {
+                engine.scheduleAt(ids, at)
+                Toast.makeText(context, scheduledMsg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val clipMsg = stringResource(R.string.clipboard_found)
     val clipAction = stringResource(R.string.download)
     val exportEmpty = stringResource(R.string.export_empty)
@@ -271,6 +308,11 @@ private fun MainScreen(
                                 text = { Text(stringResource(R.string.pause_all)) },
                                 leadingIcon = { Icon(Icons.Filled.PauseCircle, null) },
                                 onClick = { menu = false; engine.pauseAll() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.schedule_all)) },
+                                leadingIcon = { Icon(Icons.Filled.Schedule, null) },
+                                onClick = { menu = false; scheduleAll = true },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.clear_completed)) },
@@ -381,7 +423,16 @@ private fun DownloadCard(item: DownloadItem, engine: DownloadEngine, requestDele
     var confirm by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var newLink by remember { mutableStateOf<String?>(null) }
+    var scheduling by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val scheduledMsg = stringResource(R.string.scheduled_ok)
+    if (scheduling) {
+        ScheduleDialog(onDismiss = { scheduling = false }) { at ->
+            scheduling = false
+            engine.scheduleAt(listOf(item.id), at)
+            Toast.makeText(context, scheduledMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
     val torrentSaved = stringResource(R.string.torrent_files_saved)
     val noVideoMsg = stringResource(R.string.no_video_yet)
     val copiedMsg = stringResource(R.string.link_copied)
@@ -394,7 +445,9 @@ private fun DownloadCard(item: DownloadItem, engine: DownloadEngine, requestDele
         shape = RoundedCornerShape(18.dp),
         onClick = {
             if (item.status == Status.COMPLETED) {
-                if (item.finalUri != null) FileUtils.open(context, item)
+                if (item.finalUri != null && com.sdm.plus.App.instance.settings.builtInPlayer && PlayerActivity.canPlay(item.fileName, item.category))
+                    PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName)
+                else if (item.finalUri != null) FileUtils.open(context, item)
                 else Toast.makeText(context, torrentSaved, Toast.LENGTH_LONG).show()
             }
         },
@@ -462,7 +515,9 @@ private fun DownloadCard(item: DownloadItem, engine: DownloadEngine, requestDele
                                     Toast.makeText(context, noVideoMsg, Toast.LENGTH_SHORT).show()
                                 } else {
                                     if (!item.sequential) engine.setSequential(item.id, true)
-                                    runCatching {
+                                    if (com.sdm.plus.App.instance.settings.builtInPlayer) {
+                                        PlayerActivity.open(context, Uri.fromFile(f), f.name, growing = true)
+                                    } else runCatching {
                                         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", f)
                                         val i = Intent(Intent.ACTION_VIEW)
                                             .setDataAndType(uri, FileUtils.mimeOf(f.name))
@@ -485,6 +540,33 @@ private fun DownloadCard(item: DownloadItem, engine: DownloadEngine, requestDele
                             leadingIcon = { Icon(Icons.Filled.Edit, null) },
                             onClick = { menu = false; newLink = item.url },
                         )
+                    }
+                    if (item.status == Status.COMPLETED && item.finalUri != null && PlayerActivity.canPlay(item.fileName, item.category)) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.play_in_sdm)) },
+                            leadingIcon = { Icon(Icons.Filled.OndemandVideo, null) },
+                            onClick = { menu = false; PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.open_with)) },
+                            leadingIcon = { Icon(Icons.Filled.IosShare, null) },
+                            onClick = { menu = false; FileUtils.open(context, item) },
+                        )
+                    }
+                    if (item.status != Status.COMPLETED && item.status != Status.SAVING) {
+                        if (item.scheduledAt > 0) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.schedule_cancel)) },
+                                leadingIcon = { Icon(Icons.Filled.Schedule, null) },
+                                onClick = { menu = false; engine.cancelSchedule(item.id) },
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.schedule)) },
+                                leadingIcon = { Icon(Icons.Filled.Schedule, null) },
+                                onClick = { menu = false; scheduling = true },
+                            )
+                        }
                     }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.copy_link)) },
@@ -652,6 +734,12 @@ private fun statusLine(item: DownloadItem): String {
         else -> null
     }
     if (noteText != null && item.status != Status.COMPLETED && item.status != Status.FAILED) return badge + noteText
+    if (item.scheduledAt > 0 && (item.status == Status.PAUSED || item.status == Status.FAILED)) {
+        val t = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(item.scheduledAt))
+        val day = if (android.text.format.DateUtils.isToday(item.scheduledAt)) "" else " " + stringResource(R.string.tomorrow)
+        return badge + "⏰ " + stringResource(R.string.starts_at, t + day) +
+            (if (item.downloadedBytes > 0) " • $progress" else "")
+    }
 
     return when (item.status) {
         Status.QUEUED -> badge + stringResource(R.string.status_queued)
@@ -891,6 +979,9 @@ private fun SettingsScreen(settings: Settings, onOpenInSdm: (String) -> Unit, on
             ) { Text(stringResource(R.string.set_engine_update)) }
             HorizontalDivider()
 
+            ExtraSettings(settings)
+            HorizontalDivider()
+
             Text(
                 stringResource(R.string.set_location, "Download/${FileUtils.ROOT_FOLDER}"),
                 style = MaterialTheme.typography.bodySmall,
@@ -1030,6 +1121,113 @@ private fun UBlockSection(onOpenInSdm: (String) -> Unit) {
                     com.sdm.plus.engine.GeckoEngine.uninstallUbo(context) { busy = false; refresh() }
                 }) { Text(stringResource(R.string.ubo_remove), color = MaterialTheme.colorScheme.error) }
             }
+        }
+    }
+}
+
+/** Player, quick add, fingerprint lock and backup. */
+@Composable
+private fun ExtraSettings(settings: Settings) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var player by remember { mutableStateOf(settings.builtInPlayer) }
+    var quick by remember { mutableStateOf(settings.quickNotif) }
+    var lockApp by remember { mutableStateOf(settings.lockApp) }
+    var lockLib by remember { mutableStateOf(settings.lockLibrary) }
+    val noLockMsg = stringResource(R.string.lock_no_screen_lock)
+    val lockTitle = stringResource(R.string.lock_confirm)
+    val exportedMsg = stringResource(R.string.backup_saved)
+    val importedMsg = stringResource(R.string.backup_restored)
+    val badMsg = stringResource(R.string.backup_bad)
+
+    /** Turning a lock on/off needs the fingerprint, so nobody else can switch it off. */
+    fun toggleLock(on: Boolean, apply: (Boolean) -> Unit) {
+        if (!com.sdm.plus.extra.AppLock.deviceSecure(context)) {
+            Toast.makeText(context, noLockMsg, Toast.LENGTH_LONG).show()
+            return
+        }
+        com.sdm.plus.extra.AppLock.authenticate(context, lockTitle, onOk = { apply(on) })
+    }
+
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { com.sdm.plus.data.Backup.export(context, it) }
+                }.isSuccess
+            }
+            Toast.makeText(context, if (ok) exportedMsg else badMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)!!.use { com.sdm.plus.data.Backup.import(context, it) }
+                }.getOrDefault(false)
+            }
+            Toast.makeText(context, if (ok) importedMsg else badMsg, Toast.LENGTH_LONG).show()
+            if (ok) {
+                com.sdm.plus.extra.QuickAdd.updateNotification(context)
+                (context as? android.app.Activity)?.recreate()
+            }
+        }
+    }
+
+    Text(stringResource(R.string.section_player), style = MaterialTheme.typography.titleSmall, color = Neon.Cyan)
+    SwitchRow(stringResource(R.string.set_builtin_player), player) { player = it; settings.builtInPlayer = it }
+    HorizontalDivider()
+
+    Text(stringResource(R.string.section_quick), style = MaterialTheme.typography.titleSmall, color = Neon.Cyan)
+    SwitchRow(stringResource(R.string.set_quick_notif), quick) {
+        quick = it
+        settings.quickNotif = it
+        com.sdm.plus.extra.QuickAdd.updateNotification(context)
+    }
+    Text(
+        stringResource(R.string.quick_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    HorizontalDivider()
+
+    Text(stringResource(R.string.section_lock), style = MaterialTheme.typography.titleSmall, color = Neon.Cyan)
+    SwitchRow(stringResource(R.string.set_lock_app), lockApp) { on ->
+        toggleLock(on) {
+            lockApp = it
+            settings.lockApp = it
+            (context as? MainActivity)?.applyRecentsPrivacy()
+        }
+    }
+    SwitchRow(stringResource(R.string.set_lock_library), lockLib) { on ->
+        toggleLock(on) { lockLib = it; settings.lockLibrary = it }
+    }
+    Text(
+        stringResource(R.string.lock_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    HorizontalDivider()
+
+    Text(stringResource(R.string.section_backup), style = MaterialTheme.typography.titleSmall, color = Neon.Cyan)
+    Text(
+        stringResource(R.string.backup_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = {
+            val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            exportLauncher.launch("SDM-plus-backup-$day.json")
+        }) { Text(stringResource(R.string.backup_export)) }
+        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
+            Text(stringResource(R.string.backup_import))
         }
     }
 }

@@ -43,6 +43,7 @@ class DownloadService : Service() {
                     .forEach { Notifications.completed(this@DownloadService, it) }
 
                 val active = list.filter { it.status.isActive }
+                com.sdm.plus.extra.SdmWidget.push(this@DownloadService, force = active.isEmpty())
                 if (active.isEmpty()) {
                     stopNow()
                 } else {

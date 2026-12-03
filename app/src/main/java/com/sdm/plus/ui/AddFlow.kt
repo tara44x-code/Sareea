@@ -22,6 +22,7 @@ sealed interface Prep {
     data class Media(val url: String, val meta: MediaSupport.Meta, val canPlaylist: Boolean, val playlistOnly: Boolean) : Prep
     class Torrent(val source: String, val bytes: ByteArray, val meta: TorrentSupport.Meta) : Prep
     data class Grab(val urls: List<String>) : Prep
+    data class PlaylistPick(val url: String, val choice: MediaSupport.Choice, val list: MediaSupport.Playlist) : Prep
 }
 
 /**
@@ -69,6 +70,24 @@ class AddFlow(
     /** A .torrent file opened from the phone. */
     fun openTorrentFile(bytes: ByteArray) {
         load(R.string.loading_torrent, null) { Prep.Torrent("file", bytes, TorrentSupport.meta(bytes)) }
+    }
+
+    /** Quality chosen for a playlist → show its videos so the user picks which ones. */
+    fun pickPlaylist(url: String, choice: MediaSupport.Choice, title: String?) {
+        job?.cancel()
+        val loading = Prep.Loading(R.string.loading_playlist, null)
+        prep = loading
+        job = scope.launch {
+            val list = withContext(Dispatchers.IO) { runCatching { MediaSupport.playlistEntries(context, url) } }
+            if (prep !== loading) return@launch
+            list.onSuccess { prep = Prep.PlaylistPick(url, choice, it) }
+                .onFailure {
+                    // Could not read the list: download the whole playlist as before.
+                    prep = null
+                    engine.addMedia(url, choice.format, choice.label, title, playlist = true)
+                    snackbar.showSnackbar(context.getString(R.string.playlist_read_failed), withDismissAction = true)
+                }
+        }
     }
 
     fun grab(urls: List<String>) {

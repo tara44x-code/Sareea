@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.sdm.plus.App
+import com.sdm.plus.R
 import com.sdm.plus.engine.FileUtils
 
 class MainActivity : ComponentActivity() {
@@ -41,11 +42,42 @@ class MainActivity : ComponentActivity() {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        locked.value = com.sdm.plus.extra.AppLock.appNeedsUnlock(this)
+        applyRecentsPrivacy()
         setContent {
             SDMTheme {
-                AppRoot(app.engine, app.settings, incoming)
+                androidx.compose.foundation.layout.Box {
+                    AppRoot(app.engine, app.settings, incoming)
+                    if (locked.value) LockScreen(onUnlock = ::unlock)
+                }
             }
         }
+        if (locked.value) window.decorView.post { unlock() }
+    }
+
+    // ------------------------------------------------------------ fingerprint lock
+    private val locked = androidx.compose.runtime.mutableStateOf(false)
+
+    private fun unlock() {
+        com.sdm.plus.extra.AppLock.authenticate(this, getString(R.string.lock_app_title), onOk = { locked.value = false })
+    }
+
+    /** Hide the app's content in the recent-apps screen while the lock is on. */
+    fun applyRecentsPrivacy() {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!(application as App).settings.lockApp)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!locked.value && com.sdm.plus.extra.AppLock.appNeedsUnlock(this)) {
+            locked.value = true
+            window.decorView.post { unlock() }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        com.sdm.plus.extra.AppLock.markLeft()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -62,6 +94,8 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         when (intent.action) {
+            com.sdm.plus.extra.QuickAdd.ACTION_BROWSER -> incoming.openBrowser.value = true
+            com.sdm.plus.extra.QuickAdd.ACTION_DOWNLOAD -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { incoming.download.value = it }
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { incoming.text.value = it }
             Intent.ACTION_PROCESS_TEXT ->
                 intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.let { incoming.text.value = it.toString() }

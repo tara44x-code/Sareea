@@ -104,7 +104,19 @@ fun PrepDialogs(flow: AddFlow, engine: DownloadEngine) {
         null -> {}
         is Prep.Loading -> LoadingDialog(p, flow)
         is Prep.Media -> QualityDialog(p, onDismiss = flow::dismiss) { choice, playlist ->
-            engine.addMedia(p.url, choice.format, choice.label, p.meta.title, playlist)
+            if (playlist) {
+                flow.pickPlaylist(p.url, choice, if (p.playlistOnly) null else p.meta.title)
+            } else {
+                engine.addMedia(p.url, choice.format, choice.label, p.meta.title, false)
+                flow.dismiss()
+            }
+        }
+        is Prep.PlaylistPick -> PlaylistDialog(p, onDismiss = flow::dismiss) { chosen ->
+            val all = chosen.size == p.list.entries.size
+            engine.addMedia(
+                p.url, p.choice.format, p.choice.label, p.list.title, playlist = true,
+                playlistItems = if (all) null else MediaSupport.itemsSpec(chosen),
+            )
             flow.dismiss()
         }
         is Prep.Torrent -> TorrentFilesDialog(p, onDismiss = flow::dismiss) { selection ->
@@ -315,5 +327,133 @@ private fun GrabDialog(urls: List<String>, onDismiss: () -> Unit, onConfirm: (Li
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
+    )
+}
+
+/** Pick which videos of a playlist to download (all ticked to start with). */
+@Composable
+private fun PlaylistDialog(p: Prep.PlaylistPick, onDismiss: () -> Unit, onDownload: (List<Int>) -> Unit) {
+    val chosen = remember(p) { mutableStateListOf<Int>().apply { addAll(p.list.entries.map { it.index }) } }
+    val total = p.list.entries.size
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(p.list.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.playlist_selected, chosen.size, total) + " • " + choiceLabel(p.choice.label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        text = {
+            Column {
+                Row {
+                    TextButton(onClick = { chosen.clear(); chosen.addAll(p.list.entries.map { it.index }) }) {
+                        Text(stringResource(R.string.select_all))
+                    }
+                    TextButton(onClick = { chosen.clear() }) { Text(stringResource(R.string.select_none)) }
+                }
+                HorizontalDivider()
+                LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(p.list.entries, key = { it.index }) { e ->
+                        val on = e.index in chosen
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { if (on) chosen.remove(e.index) else chosen.add(e.index) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = on, onCheckedChange = { if (it) chosen.add(e.index) else chosen.remove(e.index) })
+                            Text(
+                                "${e.index}. ${e.title}",
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (e.durationSec > 0) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "%d:%02d".format(e.durationSec / 60, e.durationSec % 60),
+                                    maxLines = 1, softWrap = false,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = chosen.isNotEmpty(), onClick = { onDownload(chosen.toList()) }) {
+                Text(stringResource(R.string.download_n, chosen.size))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Pick when a download starts: a time today (or tomorrow if it already passed). */
+@Composable
+fun ScheduleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    val ctx = LocalContext.current
+    val now = java.util.Calendar.getInstance()
+    val state = androidx.compose.material3.rememberTimePickerState(
+        initialHour = (now.get(java.util.Calendar.HOUR_OF_DAY) + 1) % 24,
+        initialMinute = 0,
+        is24Hour = android.text.format.DateFormat.is24HourFormat(ctx),
+    )
+    fun target(): Long {
+        val c = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, state.hour)
+            set(java.util.Calendar.MINUTE, state.minute)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        if (c.timeInMillis <= System.currentTimeMillis()) c.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        return c.timeInMillis
+    }
+    val at = target()
+    val tomorrow = java.util.Calendar.getInstance().apply { timeInMillis = at }
+        .get(java.util.Calendar.DAY_OF_YEAR) != now.get(java.util.Calendar.DAY_OF_YEAR)
+    val exact = remember { com.sdm.plus.service.Scheduler.canExact(ctx) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.schedule_title)) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.material3.TimePicker(state = state)
+                Text(
+                    stringResource(
+                        if (tomorrow) R.string.schedule_tomorrow else R.string.schedule_today,
+                        android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(at)),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Neon.Cyan,
+                )
+                Row {
+                    listOf(30, 60, 120).forEach { m ->
+                        TextButton(onClick = { onPick(System.currentTimeMillis() + m * 60_000L) }) {
+                            Text(stringResource(R.string.schedule_in_min, m))
+                        }
+                    }
+                }
+                if (!exact) {
+                    Text(
+                        stringResource(R.string.schedule_exact_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = {
+                        com.sdm.plus.service.Scheduler.exactSettingsIntent(ctx)?.let { runCatching { ctx.startActivity(it) } }
+                    }) { Text(stringResource(R.string.schedule_exact_allow)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(target()) }) { Text(stringResource(R.string.schedule_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

@@ -34,6 +34,7 @@ class App : Application() {
             DownloadService.ensureRunning(this)
         }
         watchNetwork()
+        com.sdm.plus.extra.QuickAdd.updateNotification(this)
     }
 
     /** When the internet comes back, failed downloads continue on their own. */

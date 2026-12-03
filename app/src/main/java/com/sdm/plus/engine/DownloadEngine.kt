@@ -91,6 +91,8 @@ class DownloadEngine(
     }
 
     init {
+        // Scheduled downloads whose time passed while the app was closed start now; re-arm the alarm.
+        scope.launch { startDue() }
         scope.launch {
             var n = 0
             while (isActive) {
@@ -141,11 +143,15 @@ class DownloadEngine(
     fun addMedia(
         url: String, format: String, label: String, title: String?, playlist: Boolean = false,
         cookie: String? = null, referer: String? = null, userAgent: String? = null,
+        playlistItems: String? = null,
     ) {
         append(
             listOf(
                 newMedia(url, System.currentTimeMillis(), format, label, title)
-                    .copy(playlist = playlist, cookie = cookie, referer = referer, userAgent = userAgent)
+                    .copy(
+                        playlist = playlist, cookie = cookie, referer = referer, userAgent = userAgent,
+                        playlistItems = if (playlist) playlistItems else null,
+                    )
             )
         )
     }
@@ -202,16 +208,64 @@ class DownloadEngine(
     fun resume(id: String) {
         val item = get(id) ?: return
         if (item.status != Status.PAUSED && item.status != Status.FAILED) return
-        edit(id) { it.copy(status = Status.QUEUED, error = null) }
+        edit(id) { it.copy(status = Status.QUEUED, error = null, scheduledAt = 0) }
         save()
         schedule()
+        rearm()
+    }
+
+    // ================================================================ scheduled start
+
+    /** Start these downloads at [at] (epoch ms). Running ones are paused until then. */
+    fun scheduleAt(ids: Collection<String>, at: Long) {
+        for (id in ids) {
+            val item = get(id) ?: continue
+            if (item.status == Status.COMPLETED || item.status == Status.SAVING) continue
+            if (item.status.isActive) stopWork(id)
+            edit(id) { it.copy(status = Status.PAUSED, speedBps = 0, note = null, scheduledAt = at) }
+        }
+        save()
+        schedule()
+        rearm()
+    }
+
+    fun cancelSchedule(id: String) {
+        edit(id) { it.copy(scheduledAt = 0) }
+        save()
+        rearm()
+    }
+
+    /** Called by the alarm (and at app start): start everything whose time has come. */
+    @Synchronized
+    fun startDue() {
+        val now = System.currentTimeMillis() + 30_000
+        var any = false
+        _items.value.filter { it.scheduledAt in 1..now }.forEach { item ->
+            any = true
+            edit(item.id) {
+                if (it.status == Status.PAUSED || it.status == Status.FAILED)
+                    it.copy(status = Status.QUEUED, error = null, scheduledAt = 0)
+                else it.copy(scheduledAt = 0)
+            }
+        }
+        if (any) {
+            save()
+            schedule()
+        }
+        rearm()
+    }
+
+    private fun rearm() {
+        val next = _items.value.filter { it.scheduledAt > 0 }.minOfOrNull { it.scheduledAt }
+        com.sdm.plus.service.Scheduler.arm(context, next)
     }
 
     fun resumeAll() {
         _items.value.filter { it.status == Status.PAUSED || it.status == Status.FAILED }
-            .forEach { i -> edit(i.id) { it.copy(status = Status.QUEUED, error = null) } }
+            .forEach { i -> edit(i.id) { it.copy(status = Status.QUEUED, error = null, scheduledAt = 0) } }
         save()
         schedule()
+        rearm()
     }
 
     /**
@@ -733,6 +787,7 @@ class DownloadEngine(
                 .addOption("--newline")
             if (item.playlist) {
                 req.addOption("--yes-playlist")
+                item.playlistItems?.let { req.addOption("--playlist-items", it) }
                     .addOption("-o", File(dir, "%(playlist_title).80B/%(playlist_index)03d - %(title).100B.%(ext)s").absolutePath)
             } else {
                 req.addOption("--no-playlist")

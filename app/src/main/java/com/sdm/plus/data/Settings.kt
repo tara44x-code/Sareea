@@ -105,4 +105,24 @@ class Settings(context: Context) {
     var sdmSites: Set<String>
         get() = p.getStringSet("sdmSites", emptySet())?.toSet() ?: emptySet()
         set(v) = p.edit().putStringSet("sdmSites", v).apply()
+
+    /** Videos and music open in SDM's own player. */
+    var builtInPlayer: Boolean
+        get() = p.getBoolean("builtInPlayer", true)
+        set(v) = p.edit().putBoolean("builtInPlayer", v).apply()
+
+    /** Ask for fingerprint (or screen lock) when opening the app. */
+    var lockApp: Boolean
+        get() = p.getBoolean("lockApp", false)
+        set(v) = p.edit().putBoolean("lockApp", v).apply()
+
+    /** Ask for fingerprint before opening the browser library (favourites and history). */
+    var lockLibrary: Boolean
+        get() = p.getBoolean("lockLibrary", false)
+        set(v) = p.edit().putBoolean("lockLibrary", v).apply()
+
+    /** Always-there notification: "download the copied link". */
+    var quickNotif: Boolean
+        get() = p.getBoolean("quickNotif", false)
+        set(v) = p.edit().putBoolean("quickNotif", v).apply()
 }

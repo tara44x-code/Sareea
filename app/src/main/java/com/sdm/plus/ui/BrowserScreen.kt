@@ -344,7 +344,7 @@ fun BrowserScreen(
                                 }
                                 IconButton(onClick = { menu = false; webView?.reload() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.reload)) }
                                 IconButton(onClick = { menu = false; webView?.loadUrl(appSettings.homePage) }) { Icon(Icons.Filled.Home, stringResource(R.string.home)) }
-                                IconButton(onClick = { menu = false; showLibrary = true }) { Icon(Icons.Filled.CollectionsBookmark, stringResource(R.string.library)) }
+                                IconButton(onClick = { menu = false; com.sdm.plus.extra.AppLock.guardLibrary(context) { showLibrary = true } }) { Icon(Icons.Filled.CollectionsBookmark, stringResource(R.string.library)) }
                             }
                             HorizontalDivider()
                             DropdownMenuItem(
@@ -355,7 +355,7 @@ fun BrowserScreen(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.library)) },
                                 leadingIcon = { Icon(Icons.Filled.CollectionsBookmark, null) },
-                                onClick = { menu = false; showLibrary = true },
+                                onClick = { menu = false; com.sdm.plus.extra.AppLock.guardLibrary(context) { showLibrary = true } },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.desktop_mode)) },

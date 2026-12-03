@@ -67,6 +67,24 @@ object BrowserStore {
         }
     }
 
+    /** Waits until pending saves are written (used before a backup). */
+    fun flush() {
+        runCatching { writer.submit {}.get() }
+    }
+
+    /** Restore from a backup: replaces favourites/folders (and history when given). */
+    fun replaceAll(bookmarks: JSONObject?, history: JSONArray?) {
+        runCatching {
+            writer.submit {
+                runCatching {
+                    if (bookmarks != null) File(bookmarksFile.path + ".tmp").apply { writeText(bookmarks.toString()) }.renameTo(bookmarksFile)
+                    if (history != null) File(historyFile.path + ".tmp").apply { writeText(history.toString()) }.renameTo(historyFile)
+                }
+                load()
+            }.get()
+        }
+    }
+
     private fun saveBookmarks() {
         val folders = _folders.value
         val bookmarks = _bookmarks.value

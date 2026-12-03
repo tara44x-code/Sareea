@@ -305,7 +305,7 @@ fun SdmBrowserScreen(
                                 }
                                 IconButton(onClick = { menu = false; session.reload() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.reload)) }
                                 IconButton(onClick = { menu = false; session.loadUri(appSettings.homePage) }) { Icon(Icons.Filled.Home, stringResource(R.string.home)) }
-                                IconButton(onClick = { menu = false; showLibrary = true }) { Icon(Icons.Filled.CollectionsBookmark, stringResource(R.string.library)) }
+                                IconButton(onClick = { menu = false; com.sdm.plus.extra.AppLock.guardLibrary(context) { showLibrary = true } }) { Icon(Icons.Filled.CollectionsBookmark, stringResource(R.string.library)) }
                             }
                             HorizontalDivider()
                             val host = hostOf(pageUrl)
