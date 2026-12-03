@@ -134,4 +134,14 @@ class Settings(context: Context) {
     var lastUpdateCheck: Long
         get() = p.getLong("lastUpdateCheck", 0)
         set(v) = p.edit().putLong("lastUpdateCheck", v).apply()
+
+    /** A version the user chose to ignore (no notification or window for it). */
+    var ignoredUpdate: Int
+        get() = p.getInt("ignoredUpdate", 0)
+        set(v) = p.edit().putInt("ignoredUpdate", v).apply()
+
+    /** Last version a notification was shown for (once per version). */
+    var notifiedUpdate: Int
+        get() = p.getInt("notifiedUpdate", 0)
+        set(v) = p.edit().putInt("notifiedUpdate", v).apply()
 }

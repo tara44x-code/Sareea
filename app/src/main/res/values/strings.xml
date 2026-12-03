@@ -343,4 +343,7 @@
     <string name="p_err_limit">today\'s limit is used up; try tomorrow or use another site.</string>
     <string name="p_err_timeout">the site did not answer in time; try again.</string>
     <string name="p_err_masked">this is the shortened form of the key (with …). Use the copy button on the site.</string>
+    <string name="update_channel">New versions</string>
+    <string name="update_notif_title">New SDM+ version: %1$s</string>
+    <string name="update_ignore">Ignore</string>
 </resources>

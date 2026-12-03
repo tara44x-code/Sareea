@@ -343,4 +343,7 @@
     <string name="p_err_limit">خلص الحد اليومي، جرّب باچر أو استخدم موقع ثاني.</string>
     <string name="p_err_timeout">الموقع ما ردّ بالوقت، جرّب مرة ثانية.</string>
     <string name="p_err_masked">هذا شكل المفتاح المختصر (بيه …). استخدم زر النسخ بالموقع.</string>
+    <string name="update_channel">الإصدارات الجديدة</string>
+    <string name="update_notif_title">إصدار جديد من SDM+: %1$s</string>
+    <string name="update_ignore">تجاهل</string>
 </resources>

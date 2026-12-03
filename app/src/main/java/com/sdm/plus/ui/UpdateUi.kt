@@ -50,6 +50,9 @@ object UpdateCtl {
 
     /** Set when the user taps "Check for updates" (so "up to date" and errors are shown too). */
     var manual by mutableStateOf(0)
+
+    /** Set by the notification's "Update" button: check, download and install without asking again. */
+    var installNow by mutableStateOf(0)
 }
 
 private const val CHECK_EVERY_MS = 12 * 60 * 60 * 1000L
@@ -62,13 +65,15 @@ fun UpdateHost() {
     var job by remember { mutableStateOf<Job?>(null) }
     val settings = App.instance.settings
 
+    var autoInstall by remember { mutableStateOf(false) }
+
     suspend fun check(manual: Boolean) {
         if (manual) UpdateCtl.state = UpdateCtl.Checking
         val r = withContext(Dispatchers.IO) { runCatching { Updater.check() } }
         settings.lastUpdateCheck = System.currentTimeMillis()
         r.onSuccess { rel ->
             UpdateCtl.state = when {
-                rel != null -> UpdateCtl.Available(rel)
+                rel != null && (manual || rel.build != settings.ignoredUpdate) -> UpdateCtl.Available(rel)
                 manual -> UpdateCtl.UpToDate
                 else -> null
             }
@@ -80,6 +85,10 @@ fun UpdateHost() {
     }
     val manual = UpdateCtl.manual
     LaunchedEffect(manual) { if (manual > 0) check(true) }
+    val installNow = UpdateCtl.installNow
+    LaunchedEffect(installNow) {
+        if (installNow > 0) { autoInstall = true; check(true) }
+    }
 
     fun startDownload(r: Updater.Release) {
         job?.cancel()
@@ -119,7 +128,9 @@ fun UpdateHost() {
             text = { Text(stringResource(R.string.update_current, Updater.currentBuild)) },
             confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.ok)) } },
         )
-        is UpdateCtl.Available -> AlertDialog(
+        is UpdateCtl.Available -> if (autoInstall) {
+            LaunchedEffect(s.r.build) { autoInstall = false; startDownload(s.r) }
+        } else AlertDialog(
             onDismissRequest = close,
             title = { Text(stringResource(R.string.update_available)) },
             text = {
@@ -134,7 +145,16 @@ fun UpdateHost() {
                 }
             },
             confirmButton = { TextButton(onClick = { startDownload(s.r) }) { Text(stringResource(R.string.update_now)) } },
-            dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.update_later)) } },
+            dismissButton = {
+                androidx.compose.foundation.layout.Row {
+                    TextButton(onClick = {
+                        settings.ignoredUpdate = s.r.build
+                        com.sdm.plus.service.UpdateCheck.cancelNotification(context)
+                        close()
+                    }) { Text(stringResource(R.string.update_ignore)) }
+                    TextButton(onClick = close) { Text(stringResource(R.string.update_later)) }
+                }
+            },
         )
         is UpdateCtl.Downloading -> AlertDialog(
             onDismissRequest = {},

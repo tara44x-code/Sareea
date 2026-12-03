@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
@@ -40,10 +41,7 @@ fun LockScreen(onUnlock: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineMedium.copy(brush = Neon.brush, fontWeight = FontWeight.Black),
-        )
+        AnimatedLogo(Modifier.height(110.dp).width(200.dp))
         Spacer(Modifier.height(32.dp))
         Icon(
             Icons.Filled.Fingerprint, stringResource(R.string.lock_unlock),

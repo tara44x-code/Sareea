@@ -164,6 +164,11 @@
                 android:resource="@xml/widget_info" />
         </receiver>
 
+        <!-- "Ignore" on the new-version notification -->
+        <receiver
+            android:name=".service.UpdateActionReceiver"
+            android:exported="false" />
+
         <!-- Scheduled downloads: the alarm, and re-arming after a restart or update -->
         <receiver
             android:name=".service.ScheduleReceiver"

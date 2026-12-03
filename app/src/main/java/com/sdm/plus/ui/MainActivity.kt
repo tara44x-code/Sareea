@@ -95,6 +95,11 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         when (intent.action) {
             com.sdm.plus.extra.QuickAdd.ACTION_BROWSER -> incoming.openBrowser.value = true
+            // "Update" on the update notification: download and install now.
+            com.sdm.plus.service.UpdateCheck.ACTION_UPDATE -> {
+                com.sdm.plus.service.UpdateCheck.cancelNotification(this)
+                UpdateCtl.installNow++
+            }
             com.sdm.plus.extra.QuickAdd.ACTION_DOWNLOAD -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { incoming.download.value = it }
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { incoming.text.value = it }
             Intent.ACTION_PROCESS_TEXT ->

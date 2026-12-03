@@ -352,12 +352,7 @@ private fun MainScreen(
                     }
                 },
             ) else TopAppBar(
-                title = {
-                    Text(
-                        stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineSmall.copy(brush = Neon.brush, fontWeight = FontWeight.Black),
-                    )
-                },
+                title = { AnimatedLogo(Modifier.height(46.dp).width(86.dp)) },
                 actions = {
                     IconButton(onClick = onOpenBrowser) {
                         Icon(Icons.Filled.Public, contentDescription = stringResource(R.string.browser))
@@ -1091,10 +1086,7 @@ private fun SettingsScreen(settings: Settings, onOpenInSdm: (String) -> Unit, on
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineSmall.copy(brush = Neon.brush, fontWeight = FontWeight.Black),
-                )
+                AnimatedLogo(Modifier.height(96.dp).width(176.dp))
                 Text(
                     stringResource(R.string.about_version, version) +
                         (if (com.sdm.plus.engine.Updater.currentBuild > 0) " (${com.sdm.plus.engine.Updater.currentBuild})" else ""),
