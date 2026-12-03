@@ -56,6 +56,10 @@ object VideoCapture {
   document.querySelectorAll('track[src]').forEach(function(t){
     r.push({track: t.src, label: t.label || t.srclang || ''});
   });
+  // The film's own title (for naming the file and its subtitles).
+  var og = document.querySelector('meta[property="og:title"],meta[name="twitter:title"]');
+  var hd = document.querySelector('h1') || document.querySelector('h2');
+  r.push({titles: [og ? og.content : '', hd ? hd.innerText : '']});
   r.push({page: location.href});
   return r;
 })()
@@ -66,12 +70,22 @@ object VideoCapture {
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            if (o.has("iframe") || o.has("page") || o.has("track")) return@mapNotNull null
+            if (o.has("iframe") || o.has("page") || o.has("track") || o.has("titles")) return@mapNotNull null
             DomVideo(o.optString("src"), o.optInt("w"), o.optInt("h"), o.optDouble("d", 0.0))
         }
     }
 
     /** The address the page shows right now. */
+    fun parseTitles(json: String?): List<String> {
+        if (json.isNullOrBlank() || json == "null") return emptyList()
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val t = arr.optJSONObject(i)?.optJSONArray("titles") ?: continue
+            return (0 until t.length()).map { t.optString(it).trim().take(200) }.filter { it.isNotEmpty() }
+        }
+        return emptyList()
+    }
+
     fun parsePage(json: String?): String? {
         if (json.isNullOrBlank() || json == "null") return null
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return null

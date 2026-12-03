@@ -17,7 +17,9 @@ import android.widget.Toast
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -82,7 +84,12 @@ class PlayerActivity : Activity() {
             .build()
         player = p
         view.player = p
-        p.setMediaItem(MediaItem.fromUri(uri))
+        p.setMediaItem(mediaItem(uri))
+        // Arabic subtitles first when the film has them, then the phone's language.
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setPreferredTextLanguages("ar", java.util.Locale.getDefault().language)
+            .setSelectUndeterminedTextLanguage(true)
+            .build()
         p.addListener(object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 // Wide video → landscape, tall video → portrait, audio → as the phone is held.
@@ -98,7 +105,7 @@ class PlayerActivity : Activity() {
                     val pos = p.currentPosition
                     Toast.makeText(this@PlayerActivity, R.string.player_waiting, Toast.LENGTH_SHORT).show()
                     main.postDelayed({
-                        player?.let { it.setMediaItem(MediaItem.fromUri(uri), pos); it.prepare(); it.play() }
+                        player?.let { it.setMediaItem(mediaItem(uri), pos); it.prepare(); it.play() }
                     }, 4000)
                 } else {
                     Toast.makeText(this@PlayerActivity, getString(R.string.player_error, error.errorCodeName), Toast.LENGTH_LONG).show()
@@ -109,6 +116,36 @@ class PlayerActivity : Activity() {
         if (start > 0) p.seekTo(start)
         p.prepare()
         p.play()
+    }
+
+    /** The film plus its subtitle files (same folder, same name: Film.ar.srt …). */
+    private fun mediaItem(uri: Uri): MediaItem {
+        val subUris = intent.getStringArrayListExtra(EXTRA_SUBS).orEmpty()
+        val subNames = intent.getStringArrayListExtra(EXTRA_SUB_NAMES).orEmpty()
+        val configs = subUris.mapIndexed { i, s ->
+            val name = subNames.getOrNull(i).orEmpty()
+            val ext = name.substringAfterLast('.', "").lowercase()
+            val lang = name.substringBeforeLast('.').substringAfterLast('.', "").lowercase().takeIf { it.length in 2..3 }
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(s))
+                .setMimeType(
+                    when (ext) {
+                        "vtt" -> MimeTypes.TEXT_VTT
+                        "ass", "ssa" -> MimeTypes.TEXT_SSA
+                        else -> MimeTypes.APPLICATION_SUBRIP
+                    }
+                )
+                .setLanguage(lang)
+                .setLabel(
+                    when (lang) {
+                        "ar" -> "العربية"
+                        "en" -> "English"
+                        else -> lang ?: name
+                    }
+                )
+                .setSelectionFlags(if (lang == "ar") C.SELECTION_FLAG_DEFAULT else 0)
+                .build()
+        }
+        return MediaItem.Builder().setUri(uri).setSubtitleConfigurations(configs).build()
     }
 
     private fun cycleFit() {
@@ -140,16 +177,21 @@ class PlayerActivity : Activity() {
     companion object {
         const val EXTRA_TITLE = "title"
         const val EXTRA_GROWING = "growing"
+        const val EXTRA_SUBS = "subs"
+        const val EXTRA_SUB_NAMES = "subNames"
 
         fun canPlay(name: String, category: String? = null): Boolean =
             FileUtils.categoryOf(name) in listOf("Video", "Music") || category in listOf("Video", "Music")
 
-        fun open(ctx: Context, uri: Uri, title: String, growing: Boolean = false) {
+        /** [subs] = (uri, file name) of subtitles saved with the film. */
+        fun open(ctx: Context, uri: Uri, title: String, growing: Boolean = false, subs: List<Pair<String, String>> = emptyList()) {
             ctx.startActivity(
                 Intent(ctx, PlayerActivity::class.java)
                     .setData(uri)
                     .putExtra(EXTRA_TITLE, title)
                     .putExtra(EXTRA_GROWING, growing)
+                    .putStringArrayListExtra(EXTRA_SUBS, ArrayList(subs.map { it.first }))
+                    .putStringArrayListExtra(EXTRA_SUB_NAMES, ArrayList(subs.map { it.second }))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }

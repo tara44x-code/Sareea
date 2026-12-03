@@ -18,7 +18,12 @@
       tracks.push({ src: t.src, label: t.label || t.srclang || "" });
     });
     if (!videos.length && !tracks.length) return;
-    const msg = { kind: "dom", page: location.href, top: window === window.top, videos, tracks };
+    const og = document.querySelector('meta[property="og:title"],meta[name="twitter:title"]');
+    const hd = document.querySelector("h1") || document.querySelector("h2");
+    const titles = window === window.top
+      ? [og ? og.content : "", hd ? hd.innerText : "", document.title].map((t) => (t || "").trim().slice(0, 200))
+      : [];
+    const msg = { kind: "dom", page: location.href, top: window === window.top, videos, tracks, titles };
     const key = JSON.stringify(msg);
     if (key === last) return;
     last = key;

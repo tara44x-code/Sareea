@@ -40,15 +40,46 @@ object FileUtils {
         }
         var n = (name ?: "").replace(illegal, "_").trim().trimStart('.')
         if (n.isBlank()) n = "download"
-        if (!n.contains('.') && contentType != null) {
+        if (contentType != null) {
             val mime = contentType.substringBefore(';').trim().lowercase()
-            MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { n = "$n.$it" }
+            val fromMime = when {
+                mime.contains("vtt") -> "vtt"
+                mime.contains("subrip") -> "srt"
+                mime == "video/mp2t" -> "ts"
+                else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+            }
+            val ext = n.substringAfterLast('.', "").lowercase()
+            when {
+                !n.contains('.') -> fromMime?.let { n = "$n.$it" }
+                // Server script names (download.dll, get.php, file.aspx…) for a video/audio/subtitle: use the real type.
+                fromMime != null && ext !in knownExt &&
+                    (mime.startsWith("video/") || mime.startsWith("audio/") || fromMime in setOf("vtt", "srt")) ->
+                    n = n.substringBeforeLast('.') + "." + fromMime
+            }
         }
         if (n.length > 150) {
             val ext = n.substringAfterLast('.', "")
             n = n.take(140) + if (ext.isNotEmpty() && ext.length < 10) ".$ext" else ""
         }
         return n
+    }
+
+    fun safe(name: String): String = name.replace(illegal, "_").trim().trimStart('.').ifEmpty { "video" }
+
+    private val knownExt = setOf(
+        "mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "flv", "ts", "wmv",
+        "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "srt", "vtt", "ass", "ssa",
+    )
+
+    /** "Film.mp4" + server name "x.mkv" → "Film.mkv" (keeps our name, takes the real type). */
+    fun withRealExt(ours: String, server: String?): String {
+        val real = server?.substringAfterLast('.', "")?.lowercase()
+        if (real == null || real !in knownExt) return ours
+        val ourExt = ours.substringAfterLast('.', "").lowercase()
+        val base = if (ourExt in knownExt) ours.substringBeforeLast('.') else ours
+        // A subtitle stays a subtitle even if the server says otherwise.
+        if (ourExt in setOf("srt", "vtt", "ass", "ssa") && real !in setOf("srt", "vtt", "ass", "ssa")) return ours
+        return "$base.$real"
     }
 
     fun categoryOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {

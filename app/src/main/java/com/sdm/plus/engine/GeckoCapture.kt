@@ -20,6 +20,8 @@ object GeckoCapture {
     private val dom = LinkedHashMap<String, VideoCapture.DomVideo>()
     // Embedded players (iframes) on the page: the site extractor can read many of them (ok.ru, dood, …)
     private val frames = LinkedHashSet<String>()
+    // Film title from the top page (og:title, heading, tab title)
+    private var titles: List<String> = emptyList()
     private val pages = object : LinkedHashMap<String, Headers>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Headers>?) = size > 300
     }
@@ -36,6 +38,7 @@ object GeckoCapture {
             subs.clear()
             dom.clear()
             frames.clear()
+            titles = emptyList()
         }
         onChange?.invoke()
     }
@@ -75,6 +78,10 @@ object GeckoCapture {
                     }
                 }
                 "dom" -> {
+                    m.optJSONArray("titles")?.let { a ->
+                        val t = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+                        if (t.isNotEmpty()) titles = t
+                    }
                     val vids = m.optJSONArray("videos")
                     if (vids != null) for (i in 0 until vids.length()) {
                         val v = vids.optJSONObject(i) ?: continue
@@ -111,6 +118,7 @@ object GeckoCapture {
         val cookies: Map<String, String>,
         val sizes: Map<String, Long>,
         val frames: List<String> = emptyList(),
+        val titles: List<String> = emptyList(),
     )
 
     fun snapshot(): Snapshot = synchronized(lock) {
@@ -125,6 +133,7 @@ object GeckoCapture {
             sizes = all.filter { it.size > 0 }.associate { it.url to it.size },
             // Newest first: the server the user just picked.
             frames = frames.toList().asReversed(),
+            titles = titles,
         )
     }
 }

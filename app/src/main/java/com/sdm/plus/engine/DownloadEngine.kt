@@ -127,7 +127,10 @@ class DownloadEngine(
     }
 
     /** Plain file download, skipping detection (used by the browser's download catcher). */
-    fun addHttp(url: String, fileName: String?, cookie: String?, referer: String?, userAgent: String?) {
+    fun addHttp(
+        url: String, fileName: String?, cookie: String?, referer: String?, userAgent: String?,
+        keepName: Boolean = false, folder: String? = null,
+    ) {
         val name = fileName ?: FileUtils.nameFrom(null, url, null)
         append(
             listOf(
@@ -135,6 +138,7 @@ class DownloadEngine(
                     id = UUID.randomUUID().toString(), url = url, fileName = name,
                     category = FileUtils.categoryOf(name), createdAt = System.currentTimeMillis(),
                     cookie = cookie, referer = referer, userAgent = userAgent,
+                    keepName = keepName && fileName != null, folder = folder,
                 )
             )
         )
@@ -144,6 +148,7 @@ class DownloadEngine(
         url: String, format: String, label: String, title: String?, playlist: Boolean = false,
         cookie: String? = null, referer: String? = null, userAgent: String? = null,
         playlistItems: String? = null,
+        keepName: Boolean = false, folder: String? = null,
     ) {
         append(
             listOf(
@@ -151,6 +156,7 @@ class DownloadEngine(
                     .copy(
                         playlist = playlist, cookie = cookie, referer = referer, userAgent = userAgent,
                         playlistItems = if (playlist) playlistItems else null,
+                        keepName = keepName && title != null && !playlist, folder = if (playlist) null else folder,
                     )
             )
         )
@@ -478,7 +484,8 @@ class DownloadEngine(
                 val canSplit = p.resumable && p.length > 0
                 val segs = if (canSplit) split(p.length, settings.connections) else listOf(Segment(0, -1, 0))
                 RandomAccessFile(temp, "rw").use { it.setLength(if (canSplit) p.length else 0) }
-                val name = p.fileName ?: item.fileName
+                // The film title chosen in the capture stays; only the real file type is taken from the server.
+                val name = if (item.keepName) FileUtils.withRealExt(item.fileName, p.fileName) else p.fileName ?: item.fileName
                 edit(id) {
                     it.copy(
                         fileName = name,
@@ -526,8 +533,15 @@ class DownloadEngine(
                     downloadedBytes = done,
                 )
             }
-            val cur = get(id) ?: return
-            val uri = FileUtils.publish(context, temp, cur.fileName, subFolderFor(cur.category))
+            var cur = get(id) ?: return
+            // Subtitles: WebVTT → SRT, which every player loads next to the film.
+            val toPublish = Subtitles.toSrtIfVtt(temp, cur.fileName)?.let { (file, name) ->
+                edit(id) { it.copy(fileName = name) }
+                cur = get(id) ?: return
+                file
+            } ?: temp
+            val uri = FileUtils.publish(context, toPublish, cur.fileName, cur.folder ?: subFolderFor(cur.category))
+            if (toPublish != temp) toPublish.delete()
             temp.delete()
             edit(id) { it.copy(status = Status.COMPLETED, finalUri = uri.toString(), fileUris = listOf(uri.toString()), autoRetries = 0) }
         } catch (e: Throwable) {
@@ -790,8 +804,11 @@ class DownloadEngine(
                 req.addOption("--yes-playlist")
                     .addOption("-o", File(dir, "%(playlist_title).80B/%(playlist_index)03d - %(title).100B.%(ext)s").absolutePath)
             } else {
+                // Film title from the capture: the file gets exactly that name (same as its subtitles).
+                val template = if (item.keepName) FileUtils.safe(item.fileName).take(120).replace("%", "%%") + ".%(ext)s"
+                else "%(title).120B.%(ext)s"
                 req.addOption("--no-playlist")
-                    .addOption("-o", File(dir, "%(title).120B.%(ext)s").absolutePath)
+                    .addOption("-o", File(dir, template).absolutePath)
             }
             if (fmt.startsWith("mp3:")) {
                 req.addOption("-f", fmt.removePrefix("mp3:"))
@@ -872,7 +889,7 @@ class DownloadEngine(
                 )
             }
             val cur = get(id) ?: return
-            val uri = FileUtils.publish(context, out, out.name, subFolderFor(cur.category))
+            val uri = FileUtils.publish(context, out, out.name, cur.folder ?: subFolderFor(cur.category))
             dir.deleteRecursively()
             edit(id) { it.copy(status = Status.COMPLETED, finalUri = uri.toString(), fileUris = listOf(uri.toString()), autoRetries = 0, playlistPos = null) }
             return

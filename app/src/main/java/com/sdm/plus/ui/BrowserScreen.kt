@@ -241,7 +241,9 @@ fun BrowserScreen(
                 // Subtitles: files the player loaded + <track> elements on the page.
                 val subList = (subs.toList().map { it to "" } + VideoCapture.parseTracks(json))
                     .distinctBy { it.first }
-                if (capture == Capture.Loading) capture = Capture.Result(here, pageTitleNow, ua, list, refs, subList)
+                if (capture == Capture.Loading) {
+                    capture = Capture.Result(here, pageTitleNow, ua, list, refs, subList, VideoCapture.parseTitles(json))
+                }
             }
         }
     }
@@ -829,37 +831,18 @@ fun BrowserScreen(
         is Capture.Result -> CaptureDialog(
             c.found, c.subs,
             onDismiss = { capture = null },
-            onPickSub = { (url, label) ->
+            onPickSub = { sub ->
                 capture = null
-                val base = safeName(c.title.ifBlank { "subtitle" })
-                engine.addHttp(url, subName(base, url, label), CookieManager.getInstance().getCookie(url), c.referers[url] ?: c.pageUrl, c.userAgent)
-                Toast.makeText(context, String.format(caughtMsg, subName(base, url, label)), Toast.LENGTH_SHORT).show()
+                val name = CaptureSave.save(engine, c, null, listOf(sub), c.titles, { CookieManager.getInstance().getCookie(it) }, c.userAgent)
+                Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
             },
         ) { f, withSubs ->
             capture = null
-            val title = c.title.ifBlank { null }
-            // Film translation: save the subtitles next to the video, with the same name.
-            if (withSubs) {
-                val base = safeName(title ?: FileUtils.nameFrom(null, f.url, null).substringBeforeLast('.'))
-                c.subs.forEach { (url, label) ->
-                    engine.addHttp(url, subName(base, url, label), CookieManager.getInstance().getCookie(url), c.referers[url] ?: c.pageUrl, c.userAgent)
-                }
-            }
-            when (f.source) {
-                VideoCapture.Source.PAGE -> {
-                    val name = title?.let { t -> safeName(t) + "." + f.ext.lowercase() }
-                    engine.addHttp(f.url, name, CookieManager.getInstance().getCookie(f.url), f.referer ?: c.referers[f.url] ?: c.pageUrl, c.userAgent)
-                }
-                VideoCapture.Source.STREAM -> engine.addMedia(
-                    f.url, MediaSupport.BEST, qualityText(f.quality, f.label), title,
-                    cookie = CookieManager.getInstance().getCookie(f.url), referer = f.referer ?: c.referers[f.url] ?: c.pageUrl, userAgent = c.userAgent,
-                )
-                VideoCapture.Source.SITE -> engine.addMedia(
-                    f.url, f.ytFormat ?: MediaSupport.BEST, f.label ?: "BEST", title,
-                    cookie = CookieManager.getInstance().getCookie(f.url), referer = c.pageUrl, userAgent = c.userAgent,
-                )
-            }
-            Toast.makeText(context, String.format(caughtMsg, title ?: FileUtils.nameFrom(null, f.url, null)), Toast.LENGTH_SHORT).show()
+            val name = CaptureSave.save(
+                engine, c, f, if (withSubs) c.subs else emptyList(), c.titles,
+                { CookieManager.getInstance().getCookie(it) }, c.userAgent,
+            )
+            Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -950,6 +933,7 @@ internal sealed interface Capture {
         val pageUrl: String, val title: String, val userAgent: String?,
         val found: List<VideoCapture.Found>, val referers: Map<String, String>,
         val subs: List<Pair<String, String>> = emptyList(), // url to language label
+        val titles: List<String> = emptyList(), // film title found in the page (og:title, heading)
     ) : Capture
 }
 

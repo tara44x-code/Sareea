@@ -413,7 +413,7 @@ fun SdmBrowserScreen(
                                         }.getOrDefault(emptyList())
                                     }
                                     if (capture == Capture.Loading) {
-                                        capture = Capture.Result(pu, title, null, list, snap.referers, snap.subs)
+                                        capture = Capture.Result(pu, title, null, list, snap.referers, snap.subs, snap.titles)
                                         cookiesForPick = snap.cookies
                                     }
                                 }
@@ -471,38 +471,15 @@ fun SdmBrowserScreen(
         is Capture.Result -> CaptureDialog(
             c.found, c.subs,
             onDismiss = { capture = null },
-            onPickSub = { (url, label) ->
+            onPickSub = { sub ->
                 capture = null
-                val base = safeName(c.title.ifBlank { "subtitle" })
-                engine.addHttp(url, subName(base, url, label), cookiesForPick[url], c.referers[url] ?: c.pageUrl, null)
-                Toast.makeText(context, String.format(caughtMsg, subName(base, url, label)), Toast.LENGTH_SHORT).show()
+                val name = CaptureSave.save(engine, c, null, listOf(sub), c.titles, { cookiesForPick[it] }, null)
+                Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
             },
         ) { f, withSubs ->
             capture = null
-            val title = c.title.ifBlank { null }
-            if (withSubs) {
-                val base = safeName(title ?: FileUtils.nameFrom(null, f.url, null).substringBeforeLast('.'))
-                c.subs.forEach { (url, label) ->
-                    engine.addHttp(url, subName(base, url, label), cookiesForPick[url], c.referers[url] ?: c.pageUrl, null)
-                }
-            }
-            val ref = f.referer ?: c.referers[f.url] ?: c.pageUrl
-            val ck = cookiesForPick[f.url]
-            when (f.source) {
-                VideoCapture.Source.PAGE -> {
-                    val name = title?.let { t -> safeName(t) + "." + f.ext.lowercase() }
-                    engine.addHttp(f.url, name, ck, ref, null)
-                }
-                VideoCapture.Source.STREAM -> engine.addMedia(
-                    f.url, MediaSupport.BEST, qualityText(f.quality, f.label), title,
-                    cookie = ck, referer = ref,
-                )
-                VideoCapture.Source.SITE -> engine.addMedia(
-                    f.url, f.ytFormat ?: MediaSupport.BEST, f.label ?: "BEST", title,
-                    cookie = ck, referer = c.pageUrl,
-                )
-            }
-            Toast.makeText(context, String.format(caughtMsg, title ?: FileUtils.nameFrom(null, f.url, null)), Toast.LENGTH_SHORT).show()
+            val name = CaptureSave.save(engine, c, f, if (withSubs) c.subs else emptyList(), c.titles, { cookiesForPick[it] }, null)
+            Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
         }
     }
 

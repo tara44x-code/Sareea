@@ -61,6 +61,8 @@ class Store(private val file: File) {
         put("urlChanged", i.urlChanged)
         put("scheduledAt", i.scheduledAt)
         putStr("playlistItems", i.playlistItems)
+        put("keepName", i.keepName)
+        putStr("folder", i.folder)
         put("selection", JSONArray().apply { i.selection.forEach { put(it) } })
         put("segments", JSONArray().apply {
             i.segments.forEach { s ->
@@ -97,6 +99,8 @@ class Store(private val file: File) {
             urlChanged = o.optBoolean("urlChanged", false),
             scheduledAt = o.optLong("scheduledAt", 0),
             playlistItems = o.str("playlistItems"),
+            keepName = o.optBoolean("keepName", false),
+            folder = o.str("folder"),
             selection = if (sel == null) emptyList() else (0 until sel.length()).map { sel.getInt(it) },
             segments = if (segs == null) emptyList() else (0 until segs.length()).map {
                 val s = segs.getJSONObject(it)

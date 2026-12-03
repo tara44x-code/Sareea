@@ -447,7 +447,7 @@ private fun DownloadCard(item: DownloadItem, engine: DownloadEngine, requestDele
         onClick = {
             if (item.status == Status.COMPLETED) {
                 if (item.finalUri != null && com.sdm.plus.App.instance.settings.builtInPlayer && PlayerActivity.canPlay(item.fileName, item.category))
-                    PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName)
+                    PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName, subs = subtitlesFor(engine, item))
                 else if (item.finalUri != null) FileUtils.open(context, item)
                 else Toast.makeText(context, torrentSaved, Toast.LENGTH_LONG).show()
             }
@@ -546,7 +546,7 @@ private fun DownloadCard(item: DownloadItem, engine: DownloadEngine, requestDele
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.play_in_sdm)) },
                             leadingIcon = { Icon(Icons.Filled.OndemandVideo, null) },
-                            onClick = { menu = false; PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName) },
+                            onClick = { menu = false; PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName, subs = subtitlesFor(engine, item)) },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.open_with)) },
@@ -1235,4 +1235,15 @@ private fun ExtraSettings(settings: Settings) {
             Text(stringResource(R.string.backup_import))
         }
     }
+}
+
+/** Subtitles saved in the same folder as this film (from the capture), for the SDM player. */
+private fun subtitlesFor(engine: DownloadEngine, item: DownloadItem): List<Pair<String, String>> {
+    val folder = item.folder ?: return emptyList()
+    return engine.items.value
+        .filter {
+            it.id != item.id && it.folder == folder && it.status == Status.COMPLETED && it.finalUri != null &&
+                it.fileName.substringAfterLast('.', "").lowercase() in setOf("srt", "vtt", "ass", "ssa")
+        }
+        .map { it.finalUri!! to it.fileName }
 }

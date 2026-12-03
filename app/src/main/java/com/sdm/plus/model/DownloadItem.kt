@@ -68,6 +68,10 @@ data class DownloadItem(
     val scheduledAt: Long = 0,
     // MEDIA playlist: only these videos ("1,3,5-7"); null = all
     val playlistItems: String? = null,
+    // Name chosen by SDM+ (film title): the server's file name must not replace it
+    val keepName: Boolean = false,
+    // Saved in Download/SDM/<folder>/ (film and its subtitles together); null = by type
+    val folder: String? = null,
 ) {
     val progress: Float
         get() = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
