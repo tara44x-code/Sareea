@@ -125,4 +125,13 @@ class Settings(context: Context) {
     var quickNotif: Boolean
         get() = p.getBoolean("quickNotif", false)
         set(v) = p.edit().putBoolean("quickNotif", v).apply()
+
+    /** Look for a new SDM+ version on GitHub when the app opens (twice a day at most). */
+    var autoUpdateCheck: Boolean
+        get() = p.getBoolean("autoUpdateCheck", true)
+        set(v) = p.edit().putBoolean("autoUpdateCheck", v).apply()
+
+    var lastUpdateCheck: Long
+        get() = p.getLong("lastUpdateCheck", 0)
+        set(v) = p.edit().putLong("lastUpdateCheck", v).apply()
 }

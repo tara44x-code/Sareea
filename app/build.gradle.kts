@@ -12,8 +12,11 @@ android {
         applicationId = "com.sdm.plus"
         minSdk = 29          // Android 10+
         targetSdk = 35
-        versionCode = 26
-        versionName = "4.3.1"
+        // Each GitHub build gets a higher number, so Android always accepts it as an update.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = if (run > 0) 1000 + run else 26
+        versionName = "4.4"
+        buildConfigField("int", "BUILD_NUMBER", run.toString())
     }
 
     // Fixed key from GitHub secrets (see README): every build is signed the same way,
@@ -67,6 +70,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
     lint {

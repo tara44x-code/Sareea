@@ -71,12 +71,16 @@ jobs:
           name: SDM-plus-apk
           path: out/*.apk
 
+      - name: Release notes
+        run: |
+          # What changed = this commit's message (without the sign-off lines), shown in the app's update window.
+          git log -1 --format=%B | grep -v -E '^(Co-Authored-By|Claude-Session):' > notes.md
+          printf '\n---\nInstall **SDM-plus-arm64.apk** (almost every phone from the last 7 years). Use arm32 only for very old phones.\n' >> notes.md
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.3.${{ github.run_number }}
-          name: SDM+ 4.3 (build ${{ github.run_number }})
-          body: |
-            Install **SDM-plus-arm64.apk** (works on almost every phone from the last 7 years).
-            Use the arm32 file only for very old phones.
+          tag_name: v4.4.${{ github.run_number }}
+          name: SDM+ 4.4 (build ${{ github.run_number }})
+          body_path: notes.md
           files: out/*.apk

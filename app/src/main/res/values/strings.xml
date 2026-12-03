@@ -253,4 +253,22 @@
     <string name="backup_saved">Backup saved</string>
     <string name="backup_restored">Restored</string>
     <string name="backup_bad">This is not an SDM+ backup file</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_auto">Check for updates automatically</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_none">You have the newest version</string>
+    <string name="update_current">Build %1$d</string>
+    <string name="update_available">New update available</string>
+    <string name="update_size">Size: %1$s</string>
+    <string name="update_now">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_ready">Update downloaded</string>
+    <string name="update_ready_hint">Tap Install, then Update. Your downloads, favourites and settings stay.</string>
+    <string name="update_install">Install</string>
+    <string name="update_allow_install">Allow SDM+ to install apps, then come back and tap Install.</string>
+    <string name="update_failed">Update failed</string>
+    <string name="update_wrong_key_title">Needs one reinstall</string>
+    <string name="update_wrong_key">This copy of SDM+ was signed with a temporary key, so Android will not install the update over it. Back up your settings (Settings → Backup), uninstall SDM+ once, and install the new version from the page. After that, updates install here directly.</string>
+    <string name="update_open_page">Open download page</string>
 </resources>

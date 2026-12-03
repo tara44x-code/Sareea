@@ -235,6 +235,7 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
         )
     }
     PrepDialogs(flow, engine)
+    UpdateHost()
 }
 
 // ============================================================== main list
@@ -1003,10 +1004,14 @@ private fun SettingsScreen(settings: Settings, onOpenInSdm: (String) -> Unit, on
                     style = MaterialTheme.typography.headlineSmall.copy(brush = Neon.brush, fontWeight = FontWeight.Black),
                 )
                 Text(
-                    stringResource(R.string.about_version, version),
+                    stringResource(R.string.about_version, version) +
+                        (if (com.sdm.plus.engine.Updater.currentBuild > 0) " (${com.sdm.plus.engine.Updater.currentBuild})" else ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Button(onClick = { UpdateCtl.manual++ }) { Text(stringResource(R.string.update_check)) }
+                var autoUpd by remember { mutableStateOf(settings.autoUpdateCheck) }
+                SwitchRow(stringResource(R.string.update_auto), autoUpd) { autoUpd = it; settings.autoUpdateCheck = it }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     stringResource(R.string.about_developer),

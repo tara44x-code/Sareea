@@ -253,4 +253,22 @@
     <string name="backup_saved">انحفظت النسخة</string>
     <string name="backup_restored">رجعت الإعدادات</string>
     <string name="backup_bad">هذا مو ملف نسخة SDM+</string>
+    <string name="update_check">تحقق من التحديثات</string>
+    <string name="update_auto">تحقق من التحديثات تلقائياً</string>
+    <string name="update_checking">دا أدوّر على تحديث…</string>
+    <string name="update_none">عندك آخر نسخة</string>
+    <string name="update_current">بناء %1$d</string>
+    <string name="update_available">أكو تحديث جديد</string>
+    <string name="update_size">الحجم: %1$s</string>
+    <string name="update_now">حدّث</string>
+    <string name="update_later">بعدين</string>
+    <string name="update_downloading">دا ينزل التحديث…</string>
+    <string name="update_ready">نزل التحديث</string>
+    <string name="update_ready_hint">دوس «تنصيب» وبعدين «تحديث». تحميلاتك والمفضلة والإعدادات تبقى.</string>
+    <string name="update_install">تنصيب</string>
+    <string name="update_allow_install">اسمح لـ SDM+ ينصّب تطبيقات، وارجع دوس «تنصيب».</string>
+    <string name="update_failed">فشل التحديث</string>
+    <string name="update_wrong_key_title">يحتاج تنصيب جديد مرة وحدة</string>
+    <string name="update_wrong_key">هذي النسخة من SDM+ موقّعة بمفتاح مؤقت، فأندرويد ما يقبل ينصّب التحديث فوگها. سوّي نسخة احتياطية (الإعدادات ← نسخة احتياطية)، احذف SDM+ مرة وحدة، ونصّب النسخة الجديدة من الصفحة. بعدها التحديثات تنصب من هنا مباشرة.</string>
+    <string name="update_open_page">افتح صفحة التحميل</string>
 </resources>
