@@ -18,6 +18,8 @@ object GeckoCapture {
     private val media = LinkedHashMap<String, Hit>()
     private val subs = LinkedHashMap<String, Pair<Hit?, String>>() // url -> (hit, label)
     private val dom = LinkedHashMap<String, VideoCapture.DomVideo>()
+    // Embedded players (iframes) on the page: the site extractor can read many of them (ok.ru, dood, …)
+    private val frames = LinkedHashSet<String>()
     private val pages = object : LinkedHashMap<String, Headers>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Headers>?) = size > 300
     }
@@ -33,6 +35,7 @@ object GeckoCapture {
             media.clear()
             subs.clear()
             dom.clear()
+            frames.clear()
         }
         onChange?.invoke()
     }
@@ -41,10 +44,20 @@ object GeckoCapture {
         var changed = false
         synchronized(lock) {
             when (m.optString("kind")) {
-                "req" -> pages[m.optString("url")] = Headers(m.optString("referer"), m.optString("cookie"))
+                "req" -> {
+                    val url = m.optString("url")
+                    pages[url] = Headers(m.optString("referer"), m.optString("cookie"))
+                    if (m.optString("type") == "sub_frame" && url.startsWith("http") &&
+                        runCatching { !AdBlocker.isAd(android.net.Uri.parse(url).host) }.getOrDefault(false)
+                    ) {
+                        frames.remove(url)
+                        frames.add(url)
+                        if (frames.size > 20) frames.remove(frames.first())
+                    }
+                }
                 "media" -> {
                     val url = m.optString("url")
-                    if (url.startsWith("http") && !AdBlocker.isAd(java.net.URI(url).host) && media.size < 60) {
+                    if (url.startsWith("http") && !AdBlocker.isAd(android.net.Uri.parse(url).host) && media.size < 60) {
                         val hit = Hit(url, m.optString("mime"), m.optLong("size", -1), m.optString("referer"), m.optString("cookie"))
                         // Keep the biggest size seen (players ask for pieces of the same file).
                         val old = media[url]
@@ -97,6 +110,7 @@ object GeckoCapture {
         val referers: Map<String, String>,
         val cookies: Map<String, String>,
         val sizes: Map<String, Long>,
+        val frames: List<String> = emptyList(),
     )
 
     fun snapshot(): Snapshot = synchronized(lock) {
@@ -109,6 +123,8 @@ object GeckoCapture {
             referers = (all.map { it.url to it.referer } + subHits.map { it.first to it.second.referer }).filter { it.second.isNotEmpty() }.toMap(),
             cookies = (all.map { it.url to it.cookie } + subHits.map { it.first to it.second.cookie }).filter { it.second.isNotEmpty() }.toMap(),
             sizes = all.filter { it.size > 0 }.associate { it.url to it.size },
+            // Newest first: the server the user just picked.
+            frames = frames.toList().asReversed(),
         )
     }
 }

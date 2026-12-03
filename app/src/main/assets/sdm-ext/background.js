@@ -15,7 +15,7 @@ function send(msg) {
       return;
     }
   }
-  try { send(msg); } catch (e) { port = null; }
+  try { port.postMessage(msg); } catch (e) { port = null; }
 }
 
 const MEDIA_EXT = /\.(mp4|webm|mkv|mov|m4v|3gp|mp3|m4a|aac|ogg|opus|flac|m3u8|mpd)(\?|#|$)/i;
@@ -36,7 +36,7 @@ browser.webRequest.onSendHeaders.addListener(
     if (sent.size > 3000) sent.delete(sent.keys().next().value);
     // Pages and frames: remember sign-in for downloads started from them.
     if (d.type === "main_frame" || d.type === "sub_frame") {
-      send({ kind: "req", url: d.url, referer: info.referer, cookie: info.cookie });
+      send({ kind: "req", type: d.type, url: d.url, referer: info.referer, cookie: info.cookie });
     }
   },
   { urls: ["<all_urls>"] },

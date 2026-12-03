@@ -408,7 +408,7 @@ fun SdmBrowserScreen(
                                         runCatching {
                                             VideoCapture.analyze(
                                                 context, pu, snap.media.map { it.url }, snap.dom,
-                                                snap.cookies[pu], null, emptyList(), snap.referers, snap.cookies, snap.sizes,
+                                                snap.cookies[pu], null, snap.frames, snap.referers, snap.cookies, snap.sizes,
                                             )
                                         }.getOrDefault(emptyList())
                                     }
