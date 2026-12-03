@@ -187,4 +187,15 @@
     <string name="sdm_default_engine">Use the SDM engine for the browser</string>
     <string name="sdm_engine_hint">SDM engine = Gecko (the engine inside Firefox). Use it for sites that do not work in the normal browser. Downloads work the same.</string>
     <string name="sdm_capture_later">Video capture on the SDM engine works on video sites (YouTube, TikTok…). For other sites use ⋮ → Back to WebView engine.</string>
+    <string name="webview_blockers">Normal browser (WebView):</string>
+    <string name="ubo_checking">Checking…</string>
+    <string name="ubo_not_installed">Not installed</string>
+    <string name="ubo_installed_version">Installed • version %1$s</string>
+    <string name="ubo_hint">For the SDM engine. The real Firefox add-on, downloaded from Mozilla Add-ons. Its own settings let you pick filter lists and block page parts.</string>
+    <string name="ubo_install">Install uBlock Origin</string>
+    <string name="ubo_installing">Installing…</string>
+    <string name="ubo_installed">uBlock Origin installed</string>
+    <string name="ubo_failed">Could not install. Check your internet and try again.</string>
+    <string name="ubo_settings">uBlock settings</string>
+    <string name="ubo_remove">Remove</string>
 </resources>

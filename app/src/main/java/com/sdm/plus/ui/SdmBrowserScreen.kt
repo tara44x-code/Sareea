@@ -233,7 +233,7 @@ fun SdmBrowserScreen(
                 Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
             }
         }
-        if (address.startsWith("http")) session.loadUri(address)
+        if (address.isNotBlank()) session.loadUri(address) // also moz-extension:// (uBlock settings)
         onDispose { session.close() }
     }
 

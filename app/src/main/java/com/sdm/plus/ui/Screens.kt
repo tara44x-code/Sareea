@@ -17,6 +17,9 @@ import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -173,7 +176,7 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
     when (screen) {
         Screen.SETTINGS -> {
             BackHandler { screen = Screen.MAIN }
-            SettingsScreen(settings) { screen = Screen.MAIN }
+            SettingsScreen(settings, onOpenInSdm = { url -> browserUrl = url; screen = Screen.SDM_BROWSER }) { screen = Screen.MAIN }
         }
         Screen.BROWSER -> BrowserScreen(
             engine, settings, flow, browserUrl,
@@ -713,7 +716,7 @@ private fun itemIcon(item: DownloadItem): ImageVector = when {
 // ============================================================== settings
 
 @Composable
-private fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
+private fun SettingsScreen(settings: Settings, onOpenInSdm: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var connections by remember { mutableIntStateOf(settings.connections) }
@@ -816,6 +819,13 @@ private fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
             Text(
                 stringResource(R.string.sdm_engine_hint),
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            UBlockSection(onOpenInSdm)
+            HorizontalDivider()
+            Text(
+                stringResource(R.string.webview_blockers),
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             SwitchRow(stringResource(R.string.set_adblock), adBlock) { adBlock = it; settings.adBlock = it }
@@ -942,5 +952,84 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     ) {
         Text(label, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/**
+ * uBlock Origin (the real Firefox add-on) for the SDM engine: install from Mozilla Add-ons,
+ * switch on/off, open its own settings (filter lists, element picker, per-site rules).
+ */
+@Composable
+private fun UBlockSection(onOpenInSdm: (String) -> Unit) {
+    val context = LocalContext.current
+    var state by remember { mutableStateOf<com.sdm.plus.engine.GeckoEngine.UboState?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val failMsg = stringResource(R.string.ubo_failed)
+    val doneMsg = stringResource(R.string.ubo_installed)
+
+    fun refresh() = com.sdm.plus.engine.GeckoEngine.uboState(context) { state = it }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, Neon.softBrush, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Shield, null, tint = Color(0xFFE53935))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text("uBlock Origin", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when {
+                        state == null -> stringResource(R.string.ubo_checking)
+                        state?.installed != true -> stringResource(R.string.ubo_not_installed)
+                        else -> stringResource(R.string.ubo_installed_version, state?.version ?: "")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val st = state
+            if (st != null && st.installed) {
+                Switch(
+                    enabled = !busy,
+                    checked = st.enabled,
+                    onCheckedChange = { on ->
+                        busy = true
+                        com.sdm.plus.engine.GeckoEngine.setUboEnabled(context, on) { busy = false; refresh() }
+                    },
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.ubo_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val st = state
+        Row {
+            if (st != null && !st.installed) {
+                Button(enabled = !busy, onClick = {
+                    busy = true
+                    com.sdm.plus.engine.GeckoEngine.installUbo(context) { ok, _ ->
+                        busy = false
+                        Toast.makeText(context, if (ok) doneMsg else failMsg, Toast.LENGTH_LONG).show()
+                        refresh()
+                    }
+                }) { Text(if (busy) stringResource(R.string.ubo_installing) else stringResource(R.string.ubo_install)) }
+            }
+            if (st != null && st.installed) {
+                st.optionsUrl?.let { url ->
+                    TextButton(onClick = { onOpenInSdm(url) }) { Text(stringResource(R.string.ubo_settings)) }
+                }
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    com.sdm.plus.engine.GeckoEngine.uninstallUbo(context) { busy = false; refresh() }
+                }) { Text(stringResource(R.string.ubo_remove), color = MaterialTheme.colorScheme.error) }
+            }
+        }
     }
 }

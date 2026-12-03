@@ -12,8 +12,8 @@ android {
         applicationId = "com.sdm.plus"
         minSdk = 29          // Android 10+
         targetSdk = 35
-        versionCode = 23
-        versionName = "4.1"
+        versionCode = 24
+        versionName = "4.2"
     }
 
     // Fixed key from GitHub secrets (see README): every build is signed the same way,

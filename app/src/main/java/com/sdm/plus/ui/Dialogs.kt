@@ -176,7 +176,11 @@ private fun QualityDialog(p: Prep.Media, onDismiss: () -> Unit, onPick: (MediaSu
                         }
                         Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(14.dp))
-                        Text(choiceLabel(c.label))
+                        Text(
+                            choiceLabel(c.label),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             c.ext,
@@ -190,6 +194,7 @@ private fun QualityDialog(p: Prep.Media, onDismiss: () -> Unit, onPick: (MediaSu
                         Text(
                             if (c.sizeEstimate > 0 && !wholeList) "~" + Formatter.formatShortFileSize(ctx, c.sizeEstimate)
                             else if (wholeList) "" else stringResource(R.string.size_unknown),
+                            maxLines = 1, softWrap = false,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

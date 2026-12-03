@@ -187,4 +187,15 @@
     <string name="sdm_default_engine">استخدم محرك SDM للمتصفح</string>
     <string name="sdm_engine_hint">محرك SDM = محرك فايرفوكس. استخدمه للمواقع اللي ما تشتغل بالمتصفح العادي. التحميل يشتغل بنفس الطريقة.</string>
     <string name="sdm_capture_later">التقاط الفيديو بمحرك SDM يشتغل بمواقع الفيديو (يوتيوب، تيك توك…). بالمواقع الثانية استخدم ⋮ ← رجوع لمحرك WebView.</string>
+    <string name="webview_blockers">المتصفح العادي (WebView):</string>
+    <string name="ubo_checking">جاري الفحص…</string>
+    <string name="ubo_not_installed">مو منصّب</string>
+    <string name="ubo_installed_version">منصّب • نسخة %1$s</string>
+    <string name="ubo_hint">لمحرك SDM. هذي إضافة فايرفوكس الحقيقية، تنزل من متجر Mozilla الرسمي. ومن إعداداتها تختار قوائم الحظر، وتگدر تمنع أجزاء من الصفحة.</string>
+    <string name="ubo_install">نصّب uBlock Origin</string>
+    <string name="ubo_installing">جاري التنصيب…</string>
+    <string name="ubo_installed">انصّب uBlock Origin</string>
+    <string name="ubo_failed">ما گدرت أنصّبه. تأكد من النت وجرّب مرة ثانية.</string>
+    <string name="ubo_settings">إعدادات uBlock</string>
+    <string name="ubo_remove">إزالة</string>
 </resources>

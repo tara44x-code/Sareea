@@ -155,8 +155,13 @@ object MediaSupport {
 
         val audioOnly = formats.filter { (it.vcodec == null || it.vcodec == "none") && it.acodec != null && it.acodec != "none" }
         val bestAudio = audioOnly.maxByOrNull { if (it.abr > 0) it.abr else it.tbr }
-        val bestAudioSize = bestAudio?.let { sizeOf(it, if (it.abr > 0) it.abr else it.tbr) } ?: 0L
-        val bestAudioExt = (audioOnly.firstOrNull { it.ext == "m4a" } ?: bestAudio)?.ext?.uppercase() ?: "M4A"
+        // Audio size: from the audio stream; else from the audio part of a combined video;
+        // else ~128 kb/s × length (what most sites use). Shown with "~".
+        val combinedAbr = formats.filter { it.acodec != null && it.acodec != "none" && it.abr > 0 }.maxOfOrNull { it.abr } ?: 0
+        val bestAudioSize = bestAudio?.let { sizeOf(it, if (it.abr > 0) it.abr else it.tbr) }?.takeIf { it > 0 }
+            ?: if (duration > 0) (if (combinedAbr > 0) combinedAbr else 128).toLong() * 1000 / 8 * duration else 0L
+        // MP3 is re-encoded at ~128 kb/s (VBR), so its size depends only on the length.
+        val mp3Size = if (duration > 0) 128L * 1000 / 8 * duration else bestAudioSize
 
         // Quality = the shorter side, so a vertical 1080×1920 video shows as 1080p (not 1920p).
         val video = formats.filter { it.vcodec != null && it.vcodec != "none" && (it.height > 0 || it.width > 0) }
@@ -180,8 +185,8 @@ object MediaSupport {
                 choices += Choice(qualityName(q), selector, size, "MP4")
             }
         }
-        choices += Choice("M4A", "ba[ext=m4a]/ba/b", bestAudioSize, bestAudioExt.takeIf { it.isNotBlank() } ?: "M4A")
-        choices += Choice("MP3", MP3, bestAudioSize, "MP3")
+        choices += Choice("M4A", "ba[ext=m4a]/ba/b", bestAudioSize, "M4A")
+        choices += Choice("MP3", MP3, mp3Size, "MP3")
 
         return Meta(info.title ?: info.fulltitle ?: url, duration, choices)
     }
