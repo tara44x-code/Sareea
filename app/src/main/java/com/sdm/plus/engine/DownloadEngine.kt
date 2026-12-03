@@ -786,8 +786,8 @@ class DownloadEngine(
                 .addOption("--no-mtime")
                 .addOption("--newline")
             if (item.playlist) {
-                req.addOption("--yes-playlist")
                 item.playlistItems?.let { req.addOption("--playlist-items", it) }
+                req.addOption("--yes-playlist")
                     .addOption("-o", File(dir, "%(playlist_title).80B/%(playlist_index)03d - %(title).100B.%(ext)s").absolutePath)
             } else {
                 req.addOption("--no-playlist")
