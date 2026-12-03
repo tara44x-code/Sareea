@@ -333,4 +333,9 @@
     <string name="p_os_save">احفظ وابحث</string>
     <string name="p_os_search">بحث</string>
     <string name="p_os_account">الحساب</string>
+    <string name="p_keys_hint">الصگ مفتاح موقع واحد أو أكثر (مجانية). البحث يصير بكل المواقع اللي ضفتها.</string>
+    <string name="p_ss_hint">الأفضل للعربي (مكتبة Subscene القديمة). 7,200 باليوم مجاناً. الملف الشخصي ← API ← Create ← نسخ.</string>
+    <string name="p_sdl_hint">مكتبة كبيرة. سجّل دخول ← Panel ← API ← انسخ المفتاح.</string>
+    <string name="p_get_key">جيب مفتاح</string>
+    <string name="p_all">الكل</string>
 </resources>

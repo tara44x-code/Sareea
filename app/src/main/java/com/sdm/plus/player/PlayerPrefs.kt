@@ -90,6 +90,16 @@ class PlayerPrefs(private val ctx: Context) {
         get() = p.getString("osToken", "").orEmpty()
         set(v) = p.edit().putString("osToken", v).apply()
 
+    /** SubSource.net key (Profile → API). */
+    var ssKey: String
+        get() = p.getString("ssKey", "").orEmpty()
+        set(v) = p.edit().putString("ssKey", v.trim()).apply()
+
+    /** SubDL.com key (Account → API). */
+    var sdlKey: String
+        get() = p.getString("sdlKey", "").orEmpty()
+        set(v) = p.edit().putString("sdlKey", v.trim()).apply()
+
     var subLangs: String
         get() = p.getString("subLangs", "ar,en").orEmpty()
         set(v) = p.edit().putString("subLangs", v.trim()).apply()

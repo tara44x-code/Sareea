@@ -333,4 +333,9 @@
     <string name="p_os_save">Save and search</string>
     <string name="p_os_search">Search</string>
     <string name="p_os_account">Account</string>
+    <string name="p_keys_hint">Paste the key of one site or more (free). The search uses every site you added.</string>
+    <string name="p_ss_hint">Best for Arabic (the old Subscene library). 7,200 a day free. Profile → API → Create → copy.</string>
+    <string name="p_sdl_hint">Large library. Sign in → Panel → API → copy the key.</string>
+    <string name="p_get_key">Get key</string>
+    <string name="p_all">All</string>
 </resources>

@@ -314,7 +314,9 @@ class PlayerActivity : ComponentActivity() {
             // Keep the language part (Film.ar.srt) if the file has one.
             val lang = display.substringBeforeLast('.').substringAfterLast('.', "").lowercase().takeIf { it.length in 2..3 && it.all(Char::isLetter) }
             val out = File(dir, "file-${System.currentTimeMillis()}" + (lang?.let { ".$it" } ?: "") + ".$ext")
-            contentResolver.openInputStream(src)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
+            val bytes = contentResolver.openInputStream(src)!!.use { it.readBytes() }
+            // Old Arabic files (Windows-1256) would show as ÇáÚ…: save as proper UTF-8.
+            out.writeText(com.sdm.plus.player.SubText.decode(bytes, lang), Charsets.UTF_8)
             addSubtitle(SubSrc(Uri.fromFile(out).toString(), out.name))
         }.onFailure { Toast.makeText(this, R.string.p_sub_failed, Toast.LENGTH_SHORT).show() }
     }

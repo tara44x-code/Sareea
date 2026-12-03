@@ -108,7 +108,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Tracks
 import androidx.media3.ui.CaptionStyleCompat
 import com.sdm.plus.R
-import com.sdm.plus.player.OpenSubs
+import com.sdm.plus.player.SubSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -716,26 +716,33 @@ private fun OnlineSubsDialog(a: PlayerActivity, onClose: () -> Unit) {
     val p = a.prefs
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    val search = remember { SubSearch(p) }
     var query by remember { mutableStateOf(a.searchName()) }
     var busy by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf<List<OpenSubs.Hit>?>(null) }
+    var results by remember { mutableStateOf<List<SubSearch.Hit>?>(null) }
+    var errors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var error by remember { mutableStateOf<String?>(null) }
-    var setup by remember { mutableStateOf(p.osApiKey.isBlank()) }
-    var key by remember { mutableStateOf(p.osApiKey) }
+    var setup by remember { mutableStateOf(!search.hasAnyKey()) }
+    var ssKey by remember { mutableStateOf(p.ssKey) }
+    var sdlKey by remember { mutableStateOf(p.sdlKey) }
+    var osKey by remember { mutableStateOf(p.osApiKey) }
     var user by remember { mutableStateOf(p.osUser) }
     var pass by remember { mutableStateOf(p.osPass) }
     var langs by remember { mutableStateOf(p.subLangs) }
-    val os = remember { OpenSubs(p) }
+    var filter by remember { mutableStateOf<String?>(null) } // site shown, null = all
     val needKeyMsg = stringResource(R.string.p_os_need_key)
 
-    fun search() {
-        busy = true; error = null
+    fun open(url: String) {
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    fun run() {
+        busy = true; error = null; errors = emptyMap()
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { os.search(query) } }
+            val r = withContext(Dispatchers.IO) { runCatching { search.search(query) } }
             busy = false
-            r.onSuccess { results = it }.onFailure {
-                if (it is OpenSubs.NeedKey) { setup = true; error = needKeyMsg } else error = it.message
-            }
+            r.onSuccess { results = it.hits; errors = it.errors; filter = null }
+                .onFailure { if (it is SubSearch.NoKeys) { setup = true; error = needKeyMsg } else error = it.message }
         }
     }
 
@@ -743,62 +750,87 @@ private fun OnlineSubsDialog(a: PlayerActivity, onClose: () -> Unit) {
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.p_sub_online)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (setup) {
-                    Text(stringResource(R.string.p_os_setup), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = {
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.opensubtitles.com/en/consumers")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }) { Text(stringResource(R.string.p_os_get_key)) }
-                    OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.p_keys_hint), style = MaterialTheme.typography.bodySmall)
+
+                    KeySection("SubSource", stringResource(R.string.p_ss_hint), "https://subsource.net", ::open)
+                    OutlinedTextField(ssKey, { ssKey = it }, label = { Text("SubSource API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                    KeySection("SubDL", stringResource(R.string.p_sdl_hint), "https://subdl.com", ::open)
+                    OutlinedTextField(sdlKey, { sdlKey = it }, label = { Text("SubDL API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                    KeySection("OpenSubtitles", stringResource(R.string.p_os_setup), "https://www.opensubtitles.com/en/consumers", ::open)
+                    OutlinedTextField(osKey, { osKey = it }, label = { Text("OpenSubtitles API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(user, { user = it }, label = { Text(stringResource(R.string.p_os_user)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         pass, { pass = it }, label = { Text(stringResource(R.string.p_os_pass)) }, singleLine = true,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     OutlinedTextField(langs, { langs = it }, label = { Text(stringResource(R.string.p_os_langs)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    Button(enabled = key.isNotBlank(), onClick = {
-                        if (user != p.osUser || pass != p.osPass) p.osToken = ""
-                        p.osApiKey = key; p.osUser = user; p.osPass = pass; p.subLangs = langs
-                        setup = false; search()
+                    Button(enabled = ssKey.isNotBlank() || sdlKey.isNotBlank() || osKey.isNotBlank(), onClick = {
+                        if (user != p.osUser || pass != p.osPass || osKey != p.osApiKey) p.osToken = ""
+                        p.ssKey = ssKey; p.sdlKey = sdlKey; p.osApiKey = osKey
+                        p.osUser = user; p.osPass = pass; p.subLangs = langs
+                        setup = false; run()
                     }) { Text(stringResource(R.string.p_os_save)) }
                 } else {
                     OutlinedTextField(
                         query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text(stringResource(R.string.p_os_search)) },
                         keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { search() }),
+                        keyboardActions = KeyboardActions(onSearch = { run() }),
                     )
-                    Row {
-                        Button(enabled = !busy && query.isNotBlank(), onClick = { search() }) { Text(stringResource(R.string.p_os_search)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(enabled = !busy && query.isNotBlank(), onClick = { run() }) { Text(stringResource(R.string.p_os_search)) }
                         TextButton(onClick = { setup = true }) { Text(stringResource(R.string.p_os_account)) }
                     }
                     if (busy) CircularProgressIndicator(Modifier.padding(12.dp))
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    results?.let { list ->
-                        if (list.isEmpty()) Text(stringResource(R.string.p_none_found))
-                        LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                            items(list, key = { it.fileId }) { h ->
-                                Column(
-                                    Modifier.fillMaxWidth().clickable(enabled = !busy) {
-                                        busy = true; error = null
-                                        scope.launch {
-                                            val f = withContext(Dispatchers.IO) { runCatching { os.download(h, File(ctx.filesDir, "subs")) } }
-                                            busy = false
-                                            f.onSuccess { file -> a.addSubtitle(SubSrc(Uri.fromFile(file).toString(), file.name)); onClose() }
-                                                .onFailure { error = it.message }
-                                        }
-                                    }.padding(vertical = 8.dp),
-                                ) {
-                                    Text(h.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                    Text(
-                                        h.lang.uppercase() + " • ⬇ " + h.downloads + if (h.hearingImpaired) " • HI" else "",
-                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                    errors.forEach { (site, msg) ->
+                        Text("$site: $msg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                    }
+                    results?.let { all ->
+                        val sites = all.map { it.source }.distinct()
+                        if (sites.size > 1) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text(stringResource(R.string.p_all) + " (${all.size})") })
+                                sites.forEach { s ->
+                                    FilterChip(selected = filter == s, onClick = { filter = s }, label = { Text("$s (${all.count { it.source == s }})") })
                                 }
-                                HorizontalDivider()
                             }
+                        }
+                        val list = all.filter { filter == null || it.source == filter }
+                        if (list.isEmpty() && !busy) Text(stringResource(R.string.p_none_found), modifier = Modifier.padding(top = 8.dp))
+                        list.take(120).forEach { h ->
+                            Column(
+                                Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                                    busy = true; error = null
+                                    scope.launch {
+                                        val f = withContext(Dispatchers.IO) { runCatching { search.download(h, File(ctx.filesDir, "subs")) } }
+                                        busy = false
+                                        f.onSuccess { file -> a.addSubtitle(SubSrc(Uri.fromFile(file).toString(), file.name)); onClose() }
+                                            .onFailure { error = h.source + ": " + (it.message ?: "") }
+                                    }
+                                }.padding(vertical = 8.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        h.lang.uppercase(),
+                                        color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                            .background(if (h.lang == "ar") Neon.Violet else Color.Gray).padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(h.source, style = MaterialTheme.typography.labelSmall, color = Neon.Cyan)
+                                }
+                                Text(h.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                if (h.info.isNotBlank()) Text(h.info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            HorizontalDivider()
                         }
                     }
                 }
@@ -806,4 +838,14 @@ private fun OnlineSubsDialog(a: PlayerActivity, onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+@Composable
+private fun KeySection(site: String, hint: String, url: String, open: (String) -> Unit) {
+    Spacer(Modifier.height(10.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(site, style = MaterialTheme.typography.titleSmall, color = Neon.Cyan, modifier = Modifier.weight(1f))
+        TextButton(onClick = { open(url) }) { Text(stringResource(R.string.p_get_key)) }
+    }
+    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

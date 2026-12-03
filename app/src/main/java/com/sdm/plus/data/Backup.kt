@@ -35,6 +35,19 @@ object Backup {
             .put("version", 1)
             .put("created", System.currentTimeMillis())
             .put("settings", settings)
+        // Player: subtitle look and the subtitle sites' keys
+        val player = JSONObject()
+        for ((k, v) in ctx.getSharedPreferences("player", Context.MODE_PRIVATE).all) {
+            if (k.startsWith("pos:") || k == "osToken") continue
+            when (v) {
+                is Boolean -> player.put(k, JSONObject().put("t", "b").put("v", v))
+                is Int -> player.put(k, JSONObject().put("t", "i").put("v", v))
+                is Long -> player.put(k, JSONObject().put("t", "l").put("v", v))
+                is Float -> player.put(k, JSONObject().put("t", "f").put("v", v.toDouble()))
+                is String -> player.put(k, JSONObject().put("t", "s").put("v", v))
+            }
+        }
+        root.put("player", player)
         File(ctx.filesDir, "bookmarks.json").takeIf { it.exists() }?.let { root.put("bookmarks", JSONObject(it.readText())) }
         File(ctx.filesDir, "history.json").takeIf { it.exists() }?.let { root.put("history", JSONArray(it.readText())) }
         out.bufferedWriter().use { it.write(root.toString(1)) }
@@ -60,6 +73,20 @@ object Backup {
         // Security locks are not restored: the new phone may have no fingerprint yet.
         ed.remove("lockApp").remove("lockLibrary")
         ed.commit()
+        root.optJSONObject("player")?.let { pl ->
+            val pe = ctx.getSharedPreferences("player", Context.MODE_PRIVATE).edit()
+            for (k in pl.keys()) {
+                val e = pl.optJSONObject(k) ?: continue
+                when (e.optString("t")) {
+                    "b" -> pe.putBoolean(k, e.optBoolean("v"))
+                    "i" -> pe.putInt(k, e.optInt("v"))
+                    "l" -> pe.putLong(k, e.optLong("v"))
+                    "f" -> pe.putFloat(k, e.optDouble("v").toFloat())
+                    "s" -> pe.putString(k, e.optString("v"))
+                }
+            }
+            pe.commit()
+        }
         BrowserStore.replaceAll(root.optJSONObject("bookmarks"), root.optJSONArray("history"))
         return true
     }
