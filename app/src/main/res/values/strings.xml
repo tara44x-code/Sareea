@@ -271,4 +271,6 @@
     <string name="update_wrong_key_title">Needs one reinstall</string>
     <string name="update_wrong_key">This copy of SDM+ was signed with a temporary key, so Android will not install the update over it. Back up your settings (Settings → Backup), uninstall SDM+ once, and install the new version from the page. After that, updates install here directly.</string>
     <string name="update_open_page">Open download page</string>
+    <string name="selected_n">%1$d selected</string>
+    <string name="delete_n_title">Delete %1$d items?</string>
 </resources>

@@ -190,6 +190,8 @@ fun SdmBrowserScreen(
                         }
                         GeckoResult.deny()
                     }
+                    // Add-on pages (uBlock Origin settings) are part of the engine: open them here.
+                    u.startsWith("moz-extension:") || u.startsWith("resource:") -> GeckoResult.allow()
                     !u.startsWith("http") && !u.startsWith("about:") && !u.startsWith("data:") && !u.startsWith("blob:") -> {
                         if (request.hasUserGesture) runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

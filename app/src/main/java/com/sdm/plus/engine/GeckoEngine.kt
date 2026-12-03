@@ -52,7 +52,11 @@ object GeckoEngine {
             val ext = list?.firstOrNull { it.id == UBO_ID }
             done(
                 if (ext == null) UboState(false, false, null, null)
-                else UboState(true, ext.metaData.enabled, ext.metaData.version, ext.metaData.optionsPageUrl)
+                else UboState(
+                    true, ext.metaData.enabled, ext.metaData.version,
+                    // Its settings page ("dashboard"), also when the add-on does not report it.
+                    ext.metaData.optionsPageUrl ?: (ext.metaData.baseUrl.trimEnd('/') + "/dashboard.html"),
+                )
             )
         }, { done(UboState(false, false, null, null)) })
     }

@@ -17,6 +17,13 @@ import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Schedule
@@ -256,6 +263,45 @@ private fun MainScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var scheduleAll by remember { mutableStateOf(false) }
+    // Long-press a download to select several, then delete them together.
+    val selected = remember { mutableStateListOf<String>() }
+    var confirmMany by remember { mutableStateOf(false) }
+    val deletedManyMsg = stringResource(R.string.deleted_from_phone)
+    // Forget selections of downloads that are gone.
+    LaunchedEffect(all) { selected.retainAll(all.map { it.id }.toSet()) }
+    BackHandler(enabled = selected.isNotEmpty()) { selected.clear() }
+    if (confirmMany) {
+        val chosen = all.filter { it.id in selected }
+        val hasFiles = chosen.any { it.status == Status.COMPLETED && (it.fileUris.isNotEmpty() || it.finalUri != null) }
+        AlertDialog(
+            onDismissRequest = { confirmMany = false },
+            title = { Text(stringResource(R.string.delete_n_title, chosen.size)) },
+            text = {
+                if (hasFiles) Text(
+                    stringResource(R.string.delete_choice_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        confirmMany = false
+                        engine.removeMany(chosen.map { it.id }, false)
+                        selected.clear()
+                    }) { Text(stringResource(if (hasFiles) R.string.delete_list_only else R.string.delete)) }
+                    if (hasFiles) TextButton(onClick = {
+                        confirmMany = false
+                        val refused = engine.removeMany(chosen.map { it.id }, true)
+                        selected.clear()
+                        if (refused.isEmpty()) Toast.makeText(context, deletedManyMsg, Toast.LENGTH_SHORT).show()
+                        else requestDelete(refused)
+                    }) { Text(stringResource(R.string.delete_forever), color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmMany = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     val scheduledMsg = stringResource(R.string.scheduled_ok)
     val nothingMsg = stringResource(R.string.schedule_nothing)
     if (scheduleAll) {
@@ -286,7 +332,26 @@ private fun MainScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (selected.isNotEmpty()) TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { selected.clear() }) { Icon(Icons.Filled.Close, stringResource(R.string.cancel)) }
+                },
+                title = { Text(stringResource(R.string.selected_n, selected.size)) },
+                actions = {
+                    IconButton(onClick = {
+                        val visible = when (tab) {
+                            1 -> all.filter { it.status != Status.COMPLETED }
+                            2 -> all.filter { it.status == Status.COMPLETED }
+                            else -> all
+                        }.map { it.id }
+                        if (selected.containsAll(visible)) selected.clear()
+                        else { selected.clear(); selected.addAll(visible) }
+                    }) { Icon(Icons.Filled.SelectAll, stringResource(R.string.select_all)) }
+                    IconButton(onClick = { confirmMany = true }) {
+                        Icon(Icons.Filled.Delete, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
+                    }
+                },
+            ) else TopAppBar(
                 title = {
                     Text(
                         stringResource(R.string.app_name),
@@ -385,7 +450,14 @@ private fun MainScreen(
                     contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(shown, key = { it.id }) { DownloadCard(it, engine, requestDelete) }
+                    items(shown, key = { it.id }) { d ->
+                        DownloadCard(
+                            d, engine, requestDelete,
+                            selecting = selected.isNotEmpty(),
+                            isSelected = d.id in selected,
+                            onSelect = { if (d.id in selected) selected.remove(d.id) else selected.add(d.id) },
+                        )
+                    }
                 }
             }
         }
@@ -419,7 +491,11 @@ private fun EmptyState(onOpenBrowser: () -> Unit) {
 }
 
 @Composable
-private fun DownloadCard(item: DownloadItem, engine: DownloadEngine, requestDelete: (List<Uri>) -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun DownloadCard(
+    item: DownloadItem, engine: DownloadEngine, requestDelete: (List<Uri>) -> Unit,
+    selecting: Boolean = false, isSelected: Boolean = false, onSelect: () -> Unit = {},
+) {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -440,25 +516,41 @@ private fun DownloadCard(item: DownloadItem, engine: DownloadEngine, requestDele
     val deletedMsg = stringResource(R.string.deleted_from_phone)
 
     val active = item.status == Status.DOWNLOADING
-    Card(
-        border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) Neon.brush else SolidColor(MaterialTheme.colorScheme.outlineVariant)),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        shape = RoundedCornerShape(18.dp),
-        onClick = {
-            if (item.status == Status.COMPLETED) {
+    val open = {
+        if (item.status == Status.COMPLETED) {
                 if (item.finalUri != null && com.sdm.plus.App.instance.settings.builtInPlayer && PlayerActivity.canPlay(item.fileName, item.category))
                     PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName, subs = subtitlesFor(engine, item))
                 else if (item.finalUri != null) FileUtils.open(context, item)
                 else Toast.makeText(context, torrentSaved, Toast.LENGTH_LONG).show()
             }
+    }
+    Card(
+        border = when {
+            isSelected -> BorderStroke(2.dp, Neon.brush)
+            else -> BorderStroke(if (active) 1.5.dp else 1.dp, if (active) Neon.brush else SolidColor(MaterialTheme.colorScheme.outlineVariant))
         },
-        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .combinedClickable(
+                onClick = { if (selecting) onSelect() else open() },
+                onLongClick = onSelect,
+            ),
     ) {
         Row(
             Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
+            if (selecting) {
+                Icon(
+                    if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, Modifier.size(36.dp),
+                    tint = if (isSelected) Neon.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else Icon(
                 itemIcon(item), null, Modifier.size(36.dp),
                 tint = when (item.kind) { Kind.TORRENT -> Neon.Magenta; Kind.MEDIA -> Neon.Pink; Kind.HTTP -> Neon.Cyan },
             )

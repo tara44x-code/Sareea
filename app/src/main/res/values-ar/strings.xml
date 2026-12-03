@@ -271,4 +271,6 @@
     <string name="update_wrong_key_title">يحتاج تنصيب جديد مرة وحدة</string>
     <string name="update_wrong_key">هذي النسخة من SDM+ موقّعة بمفتاح مؤقت، فأندرويد ما يقبل ينصّب التحديث فوگها. سوّي نسخة احتياطية (الإعدادات ← نسخة احتياطية)، احذف SDM+ مرة وحدة، ونصّب النسخة الجديدة من الصفحة. بعدها التحديثات تنصب من هنا مباشرة.</string>
     <string name="update_open_page">افتح صفحة التحميل</string>
+    <string name="selected_n">%1$d محدد</string>
+    <string name="delete_n_title">حذف %1$d عناصر؟</string>
 </resources>

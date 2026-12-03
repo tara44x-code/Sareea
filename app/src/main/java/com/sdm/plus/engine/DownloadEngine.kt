@@ -290,6 +290,10 @@ class DownloadEngine(
         return refused
     }
 
+    /** Removes several downloads at once (see [remove]). */
+    fun removeMany(ids: Collection<String>, deleteFile: Boolean): List<Uri> =
+        ids.toList().flatMap { remove(it, deleteFile) }
+
     private fun savedUris(item: DownloadItem): List<Uri> =
         (item.fileUris + listOfNotNull(item.finalUri)).distinct().map { Uri.parse(it) }
 
