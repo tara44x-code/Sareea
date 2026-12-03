@@ -15,7 +15,7 @@ android {
         // Each GitHub build gets a higher number, so Android always accepts it as an update.
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = if (run > 0) 1000 + run else 26
-        versionName = "4.4"
+        versionName = "4.5"
         buildConfigField("int", "BUILD_NUMBER", run.toString())
     }
 
@@ -99,9 +99,13 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // SDM player (ExoPlayer)
-    val media3 = "1.5.1"
+    val media3 = "1.6.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    // Streams played inside the player (HLS)
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    // FFmpeg sound decoders (AC3, E-AC3, DTS, TrueHD, …) that most phones lack (Jellyfin's build of Media3's extension)
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:$media3+1")
 
     // Torrent engine (libtorrent)
     val lt4j = "2.1.0-38"

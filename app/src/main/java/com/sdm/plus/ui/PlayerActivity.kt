@@ -1,197 +1,669 @@
 package com.sdm.plus.ui
 
-import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.View
+import android.provider.OpenableColumns
+import android.util.Rational
+import android.util.TypedValue
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.sdm.plus.R
 import com.sdm.plus.engine.FileUtils
+import com.sdm.plus.engine.Subtitles
+import com.sdm.plus.player.PlayerPrefs
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** How the picture fills the screen. */
+enum class ResizeChoice(val label: Int) {
+    AUTO(R.string.p_fit_auto), FIT(R.string.p_fit_fit), FILL(R.string.p_fit_fill),
+    STRETCH(R.string.p_fit_stretch), ORIGINAL(R.string.p_fit_original),
+}
+
+/** A subtitle file that belongs to a video (saved next to it, chosen from files, or downloaded online). */
+data class SubSrc(val uri: String, val name: String) {
+    val lang: String? get() = name.substringBeforeLast('.').substringAfterLast('.', "").lowercase().takeIf { it.length in 2..3 && it.all(Char::isLetter) }
+    val ext: String get() = name.substringAfterLast('.', "").lowercase()
+}
+
+data class PlayItem(val uri: String, val title: String, val subs: List<SubSrc>)
 
 /**
- * SDM player: plays finished downloads, and torrents while they are still downloading
- * ([EXTRA_GROWING]: when it reaches the part not downloaded yet, it waits and continues).
- * Speed, audio track and subtitles are in the gear button; tap the screen-fit button to zoom.
+ * SDM player: swipe for brightness / volume / seeking, double tap ±10 s, pinch to zoom, hold for 2×,
+ * lock, speed, display modes, picture-in-picture, sleep timer, resume, next/previous in the folder,
+ * audio and subtitle tracks, subtitle look and delay, subtitles from files and from OpenSubtitles.
+ * Hardware decoding up to the phone's best (4K/HDR when supported), FFmpeg for AC3/DTS sound.
  */
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class PlayerActivity : Activity() {
+@androidx.annotation.OptIn(UnstableApi::class)
+class PlayerActivity : ComponentActivity() {
 
-    private var player: ExoPlayer? = null
-    private lateinit var view: PlayerView
+    lateinit var player: ExoPlayer
+        private set
+    lateinit var view: PlayerView
+        private set
+    lateinit var prefs: PlayerPrefs
+        private set
     private val main = Handler(Looper.getMainLooper())
+    private lateinit var audio: AudioManager
+
+    private var items: List<PlayItem> = emptyList()
+    private val addedSubs = HashMap<Int, MutableList<SubSrc>>()
     private var growing = false
-    private var resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+    private var pendingSubLabel: String? = null
+
+    // ------------------------------------------------------------------ state read by the screen
+    var title by mutableStateOf("")
+    var isPlaying by mutableStateOf(false)
+    var position by mutableLongStateOf(0L)
+    var duration by mutableLongStateOf(0L)
+    var buffered by mutableLongStateOf(0L)
+    var speed by mutableFloatStateOf(1f)
+    var resize by mutableStateOf(ResizeChoice.AUTO)
+    var zoom by mutableFloatStateOf(1f)
+    var locked by mutableStateOf(false)
+    var inPip by mutableStateOf(false)
+    var videoW by mutableIntStateOf(0)
+    var videoH by mutableIntStateOf(0)
+    var hasNext by mutableStateOf(false)
+    var hasPrev by mutableStateOf(false)
+    var tracks by mutableStateOf(Tracks.EMPTY)
+    var sleepAt by mutableLongStateOf(0L) // 0 = off, -1 = end of this video
+    var subDelayMs by mutableLongStateOf(0L)
+    var resumedAt by mutableLongStateOf(0L)
+    var decoderInfo by mutableStateOf("")
+    var orientationLock by mutableIntStateOf(0) // 0 auto, 1 landscape, 2 portrait
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prefs = PlayerPrefs(this)
+        audio = getSystemService(AudioManager::class.java)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.setBackgroundDrawableResource(android.R.color.black)
+        // Use the whole screen, also around the camera cut-out.
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        hideBars()
+
+        resize = ResizeChoice.entries.getOrElse(prefs.resize) { ResizeChoice.AUTO }
+
+        // FFmpeg (AC3, DTS, E-AC3, TrueHD … sound) is used when the phone has no decoder for it;
+        // if the phone's video decoder fails, the next one is tried instead of stopping.
+        val renderers = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+        player = ExoPlayer.Builder(this, renderers)
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(10_000)
+            .setHandleAudioBecomingNoisy(true) // headphones out → pause
+            .build()
+        player.setAudioAttributes(
+            androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+            true,
+        )
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setPreferredTextLanguages(*(prefs.subLangs.split(',').map { it.trim() }.filter { it.isNotEmpty() } + java.util.Locale.getDefault().language).toTypedArray())
+            .setPreferredAudioLanguages(java.util.Locale.getDefault().language)
+            .setSelectUndeterminedTextLanguage(true)
+            .build()
+
+        view = PlayerView(this).apply {
+            useController = false
+            setShutterBackgroundColor(Color.BLACK)
+            setKeepContentOnPlayerReset(true)
+            player = this@PlayerActivity.player
+        }
+        applySubtitleStyle()
+        applyResize()
+
+        player.addListener(listener)
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                decoderInfo = decoderName
+            }
+
+            override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: androidx.media3.common.Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                val fps = if (format.frameRate > 0) " • %.0f fps".format(format.frameRate) else ""
+                val hdr = if (format.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || format.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG) " • HDR" else ""
+                videoFormat = "${format.width}×${format.height}$fps$hdr • ${format.sampleMimeType?.substringAfter('/') ?: ""}"
+            }
+
+            override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: androidx.media3.common.Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                audioFormat = "${format.sampleMimeType?.substringAfter('/') ?: ""} • ${format.channelCount}ch"
+            }
+
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                audioDecoder = decoderName
+            }
+        })
+
+        setContent {
+            SDMTheme { PlayerScreen(this) }
+        }
+        load(intent, savedInstanceState?.getLong("pos") ?: -1L)
+        startTicker()
+    }
+
+    var videoFormat by mutableStateOf("")
+    var audioFormat by mutableStateOf("")
+    var audioDecoder by mutableStateOf("")
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        saveCurrentPosition()
+        load(intent, -1L)
+    }
+
+    // ------------------------------------------------------------------ loading
+
+    private fun load(intent: Intent, restorePos: Long) {
+        items = parseItems(intent)
+        addedSubs.clear()
+        subDelayMs = 0
+        if (items.isEmpty()) return finish()
+        growing = intent.getBooleanExtra(EXTRA_GROWING, false)
+        val index = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, items.lastIndex)
+        val start = if (restorePos >= 0) restorePos else prefs.position(items[index].uri)
+        resumedAt = if (restorePos < 0 && start > 0) start else 0
+        player.setMediaItems(items.indices.map { build(it) }, index, start.coerceAtLeast(0))
+        player.prepare()
+        player.play()
+        refreshMeta()
+    }
+
+    private fun parseItems(intent: Intent): List<PlayItem> {
+        intent.getStringExtra(EXTRA_PLAYLIST)?.let { raw ->
+            return runCatching {
+                val a = JSONArray(raw)
+                (0 until a.length()).map { i ->
+                    val o = a.getJSONObject(i)
+                    val s = o.optJSONArray("subs") ?: JSONArray()
+                    PlayItem(
+                        o.getString("uri"), o.optString("title"),
+                        (0 until s.length()).map { j -> s.getJSONObject(j).let { SubSrc(it.getString("uri"), it.getString("name")) } },
+                    )
+                }
+            }.getOrDefault(emptyList())
+        }
+        val uri = intent.data ?: return emptyList()
+        return listOf(PlayItem(uri.toString(), intent.getStringExtra(EXTRA_TITLE).orEmpty(), emptyList()))
+    }
+
+    private fun subsOf(i: Int): List<SubSrc> = items[i].subs + addedSubs[i].orEmpty()
+
+    /** The video with its subtitle files (shifted when a delay is set). */
+    private fun build(i: Int): MediaItem {
+        val it = items[i]
+        val configs = subsOf(i).mapNotNull { s ->
+            val uri = if (subDelayMs != 0L && i == player.currentMediaItemIndex) shifted(s) ?: return@mapNotNull null else Uri.parse(s.uri)
+            MediaItem.SubtitleConfiguration.Builder(uri)
+                .setMimeType(
+                    when {
+                        subDelayMs != 0L -> MimeTypes.APPLICATION_SUBRIP
+                        s.ext == "vtt" -> MimeTypes.TEXT_VTT
+                        s.ext == "ass" || s.ext == "ssa" -> MimeTypes.TEXT_SSA
+                        else -> MimeTypes.APPLICATION_SUBRIP
+                    }
+                )
+                .setLanguage(s.lang)
+                .setLabel(labelFor(s))
+                .setSelectionFlags(if (s.lang == "ar") C.SELECTION_FLAG_DEFAULT else 0)
+                .build()
+        }
+        return MediaItem.Builder()
+            .setUri(it.uri)
+            .setMediaId(it.uri)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(it.title).build())
+            .setSubtitleConfigurations(configs)
+            .build()
+    }
+
+    private fun labelFor(s: SubSrc): String = when (s.lang) {
+        "ar" -> "العربية"
+        "en" -> "English"
+        "fr" -> "Français"
+        "tr" -> "Türkçe"
+        null -> s.name
+        else -> s.lang!!.uppercase()
+    } + if (s.name.startsWith("online-")) " (OpenSubtitles)" else if (s.name.startsWith("file-")) " ★" else ""
+
+    /** Rebuilds the current video's subtitles (after adding one or changing the delay) without losing the place. */
+    private fun rebuildCurrent() {
+        val i = player.currentMediaItemIndex
+        val pos = player.currentPosition
+        val playing = player.playWhenReady
+        player.setMediaItems(items.indices.map { build(it) }, i, pos)
+        player.prepare()
+        player.playWhenReady = playing
+    }
+
+    // ------------------------------------------------------------------ subtitles
+
+    /** A copy of the subtitle with every time moved by [subDelayMs]. */
+    private fun shifted(s: SubSrc): Uri? = runCatching {
+        if (s.ext != "srt" && s.ext != "vtt") return Uri.parse(s.uri)
+        val text = contentResolver.openInputStream(Uri.parse(s.uri))!!.use { it.readBytes().toString(Charsets.UTF_8) }
+        val srt = if (text.trimStart('﻿', ' ', '\n', '\r').startsWith("WEBVTT")) Subtitles.convert(text.trimStart('﻿')) else text
+        val out = File(File(cacheDir, "subs").apply { mkdirs() }, "shift_${s.uri.hashCode()}_$subDelayMs.srt")
+        out.writeText(Subtitles.shift(srt, subDelayMs))
+        Uri.fromFile(out)
+    }.getOrNull()
+
+    fun changeDelay(deltaMs: Long) {
+        subDelayMs = (subDelayMs + deltaMs).coerceIn(-60_000, 60_000)
+        rebuildCurrent()
+    }
+
+    fun resetDelay() {
+        subDelayMs = 0
+        rebuildCurrent()
+    }
+
+    /** Subtitle file picked from the phone (copied so it keeps working). */
+    fun addSubtitleFromUri(src: Uri) {
+        runCatching {
+            val display = contentResolver.query(src, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            } ?: "subtitle.srt"
+            val ext = display.substringAfterLast('.', "srt").lowercase().takeIf { it in setOf("srt", "vtt", "ass", "ssa") } ?: "srt"
+            val dir = File(filesDir, "subs").apply { mkdirs() }
+            // Keep the language part (Film.ar.srt) if the file has one.
+            val lang = display.substringBeforeLast('.').substringAfterLast('.', "").lowercase().takeIf { it.length in 2..3 && it.all(Char::isLetter) }
+            val out = File(dir, "file-${System.currentTimeMillis()}" + (lang?.let { ".$it" } ?: "") + ".$ext")
+            contentResolver.openInputStream(src)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
+            addSubtitle(SubSrc(Uri.fromFile(out).toString(), out.name))
+        }.onFailure { Toast.makeText(this, R.string.p_sub_failed, Toast.LENGTH_SHORT).show() }
+    }
+
+    /** Adds a subtitle to the current video and shows it. */
+    fun addSubtitle(s: SubSrc) {
+        val i = player.currentMediaItemIndex
+        addedSubs.getOrPut(i) { mutableListOf() }.add(s)
+        pendingSubLabel = labelFor(s)
+        rebuildCurrent()
+        Toast.makeText(this, getString(R.string.p_sub_added, labelFor(s)), Toast.LENGTH_SHORT).show()
+    }
+
+    fun applySubtitleStyle() {
+        view.subtitleView?.apply {
+            setApplyEmbeddedStyles(false) // your colours/edges win over the file's
+            setApplyEmbeddedFontSizes(false)
+            setStyle(prefs.captionStyle())
+            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.subSize)
+            setBottomPaddingFraction(prefs.subBottom)
+        }
+    }
+
+    fun selectText(group: Tracks.Group?, index: Int) {
+        val b = player.trackSelectionParameters.buildUpon()
+        if (group == null) {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+        }
+        player.trackSelectionParameters = b.build()
+    }
+
+    fun selectAudio(group: Tracks.Group, index: Int) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index)).build()
+    }
+
+    /** Film name for the online subtitle search ("Drishyam.The.Conclusion.2026.1080p.mkv" → "Drishyam The Conclusion 2026"). */
+    fun searchName(): String {
+        val t = items.getOrNull(player.currentMediaItemIndex)?.title ?: title
+        var n = t.substringBeforeLast('.').takeIf { t.substringAfterLast('.', "").length in 2..4 } ?: t
+        n = n.replace(Regex("[._]+"), " ")
+        n = n.replace(Regex("(?i)\\b(1080p|720p|480p|2160p|4k|x264|x265|hevc|web-?dl|webrip|bluray|brrip|hdrip|aac|ddp?5\\.1|h264|h265)\\b.*"), "")
+        return n.replace(Regex("\\s{2,}"), " ").trim()
+    }
+
+    // ------------------------------------------------------------------ player events
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(playing: Boolean) {
+            isPlaying = playing
+            if (Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams()) }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.width <= 0 || videoSize.height <= 0) return
+            videoW = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt()
+            videoH = videoSize.height
+            applyOrientation()
+            applyResize()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                // Next video: continue where it was left last time.
+                mediaItem?.mediaId?.let { id ->
+                    val p = prefs.position(id)
+                    if (p > 0) {
+                        player.seekTo(p)
+                        resumedAt = p
+                    }
+                }
+                if (subDelayMs != 0L) subDelayMs = 0
+                zoom = 1f
+            }
+            refreshMeta()
+        }
+
+        override fun onTracksChanged(t: Tracks) {
+            tracks = t
+            // Show the subtitle that was just added.
+            pendingSubLabel?.let { label ->
+                for (g in t.groups) {
+                    if (g.type != C.TRACK_TYPE_TEXT) continue
+                    for (k in 0 until g.length) {
+                        if (g.getTrackFormat(k).label == label) {
+                            pendingSubLabel = null
+                            selectText(g, k)
+                            return
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun onPlaybackParametersChanged(p: PlaybackParameters) {
+            speed = p.speed
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_ENDED && sleepAt == -1L) sleepAt = 0
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (growing) {
+                // The torrent has not downloaded that part yet: wait and continue from here.
+                val pos = player.currentPosition
+                Toast.makeText(this@PlayerActivity, R.string.player_waiting, Toast.LENGTH_SHORT).show()
+                main.postDelayed({ player.seekTo(pos); player.prepare(); player.play() }, 4000)
+            } else {
+                Toast.makeText(this@PlayerActivity, getString(R.string.player_error, error.errorCodeName), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun refreshMeta() {
+        title = items.getOrNull(player.currentMediaItemIndex)?.title.orEmpty()
+        hasNext = player.hasNextMediaItem()
+        hasPrev = player.hasPreviousMediaItem()
+    }
+
+    private fun startTicker() {
+        main.post(object : Runnable {
+            override fun run() {
+                position = player.currentPosition.coerceAtLeast(0)
+                duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0
+                buffered = player.bufferedPosition
+                if (sleepAt > 0 && System.currentTimeMillis() >= sleepAt) {
+                    sleepAt = 0
+                    player.pause()
+                }
+                main.postDelayed(this, 300)
+            }
+        })
+    }
+
+    // ------------------------------------------------------------------ actions used by the screen
+
+    fun togglePlay() {
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    fun seekBy(ms: Long) = player.seekTo((player.currentPosition + ms).coerceIn(0, duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
+
+    fun next() { saveCurrentPosition(); player.seekToNextMediaItem() }
+    fun previous() { saveCurrentPosition(); player.seekToPreviousMediaItem() }
+
+    fun setSpeedTo(s: Float) {
+        player.playbackParameters = PlaybackParameters(s)
+    }
+
+    fun setSleep(minutes: Int) {
+        // minutes: 0 = off, -1 = at the end of this video
+        sleepAt = when (minutes) {
+            0 -> 0
+            -1 -> -1
+            else -> System.currentTimeMillis() + minutes * 60_000L
+        }
+        player.pauseAtEndOfMediaItems = minutes == -1
+    }
+
+    fun cycleResize() {
+        resize = ResizeChoice.entries[(resize.ordinal + 1) % ResizeChoice.entries.size]
+        prefs.resize = resize.ordinal
+        zoom = 1f
+        applyResize()
+    }
+
+    fun applyResize() {
+        val vw = view.width.toFloat()
+        val vh = view.height.toFloat()
+        var extra = 1f
+        view.resizeMode = when (resize) {
+            ResizeChoice.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            ResizeChoice.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            ResizeChoice.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            ResizeChoice.ORIGINAL -> {
+                // Real pixel size: shrink the fitted picture back to the video's own size.
+                if (videoW > 0 && vw > 0 && vh > 0) {
+                    val fit = minOf(vw / videoW, vh / videoH)
+                    extra = (1f / fit).coerceIn(0.2f, 4f)
+                }
+                AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+            ResizeChoice.AUTO -> {
+                // Close to the screen's shape → fill it (almost nothing is cut); otherwise show it all.
+                if (videoW > 0 && vw > 0 && vh > 0) {
+                    val va = videoW.toFloat() / videoH
+                    val sa = vw / vh
+                    if (kotlin.math.abs(va - sa) / sa < 0.12f) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                } else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+        }
+        val s = extra * zoom
+        view.videoSurfaceView?.apply { scaleX = s; scaleY = s }
+    }
+
+    fun setZoomTo(z: Float) {
+        zoom = z.coerceIn(0.5f, 5f)
+        applyResize()
+    }
+
+    fun cycleOrientation() {
+        orientationLock = (orientationLock + 1) % 3
+        applyOrientation()
+    }
+
+    private fun applyOrientation() {
+        requestedOrientation = when (orientationLock) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> when {
+                videoW <= 0 -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                videoW > videoH -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            }
+        }
+    }
+
+    // Brightness 0..1 for this screen only (the phone's setting is not changed).
+    fun brightness(): Float {
+        val b = window.attributes.screenBrightness
+        if (b >= 0) return b
+        return runCatching { android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(0.5f)
+    }
+
+    fun setBrightness(v: Float) {
+        window.attributes = window.attributes.apply { screenBrightness = v.coerceIn(0.01f, 1f) }
+    }
+
+    fun volume(): Float = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+
+    fun setVolume(v: Float) {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (v.coerceIn(0f, 1f) * max).toInt(), 0)
+    }
+
+    // ------------------------------------------------------------------ picture in picture
+
+    private fun pipParams(): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder()
+        if (videoW > 0 && videoH > 0) {
+            val r = videoW.toFloat() / videoH
+            // Android accepts 1:2.39 … 2.39:1.
+            b.setAspectRatio(if (r > 2.39f) Rational(239, 100) else if (r < 0.42f) Rational(100, 239) else Rational(videoW, videoH))
+        }
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(player.isPlaying).setSeamlessResizeEnabled(true)
+        return b.build()
+    }
+
+    fun enterPip() {
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, R.string.p_pip_unsupported, Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching { enterPictureInPictureMode(pipParams()) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Home button while playing → keep watching in a small window (Android 12+ does this by itself).
+        if (Build.VERSION.SDK_INT < 31 && player.isPlaying) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+        if (!isInPictureInPictureMode) hideBars()
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-
-        val uri = intent.data ?: return finish()
-        val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
-        growing = intent.getBooleanExtra(EXTRA_GROWING, false)
-
-        view = PlayerView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            setShowSubtitleButton(true)
-            setShowNextButton(false)
-            setShowPreviousButton(false)
-            controllerAutoShow = true
-            setFullscreenButtonClickListener { cycleFit() }
-        }
-        val titleView = TextView(this).apply {
-            text = title
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            maxLines = 1
-            setPadding(48, 36, 48, 12)
-            setShadowLayer(6f, 0f, 0f, Color.BLACK)
-        }
-        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> titleView.visibility = v })
-        val root = FrameLayout(this)
-        root.addView(view)
-        root.addView(titleView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
-        setContentView(root)
-
-        val p = ExoPlayer.Builder(this)
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
-            .build()
-        player = p
-        view.player = p
-        p.setMediaItem(mediaItem(uri))
-        // Arabic subtitles first when the film has them, then the phone's language.
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setPreferredTextLanguages("ar", java.util.Locale.getDefault().language)
-            .setSelectUndeterminedTextLanguage(true)
-            .build()
-        p.addListener(object : Player.Listener {
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                // Wide video → landscape, tall video → portrait, audio → as the phone is held.
-                if (videoSize.width <= 0 || videoSize.height <= 0) return
-                requestedOrientation = if (videoSize.width > videoSize.height)
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                if (growing) {
-                    // Reached the part that is not downloaded yet: wait a bit, then continue from here.
-                    val pos = p.currentPosition
-                    Toast.makeText(this@PlayerActivity, R.string.player_waiting, Toast.LENGTH_SHORT).show()
-                    main.postDelayed({
-                        player?.let { it.setMediaItem(mediaItem(uri), pos); it.prepare(); it.play() }
-                    }, 4000)
-                } else {
-                    Toast.makeText(this@PlayerActivity, getString(R.string.player_error, error.errorCodeName), Toast.LENGTH_LONG).show()
-                }
-            }
-        })
-        val start = savedInstanceState?.getLong("pos") ?: 0L
-        if (start > 0) p.seekTo(start)
-        p.prepare()
-        p.play()
     }
 
-    /** The film plus its subtitle files (same folder, same name: Film.ar.srt …). */
-    private fun mediaItem(uri: Uri): MediaItem {
-        val subUris = intent.getStringArrayListExtra(EXTRA_SUBS).orEmpty()
-        val subNames = intent.getStringArrayListExtra(EXTRA_SUB_NAMES).orEmpty()
-        val configs = subUris.mapIndexed { i, s ->
-            val name = subNames.getOrNull(i).orEmpty()
-            val ext = name.substringAfterLast('.', "").lowercase()
-            val lang = name.substringBeforeLast('.').substringAfterLast('.', "").lowercase().takeIf { it.length in 2..3 }
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(s))
-                .setMimeType(
-                    when (ext) {
-                        "vtt" -> MimeTypes.TEXT_VTT
-                        "ass", "ssa" -> MimeTypes.TEXT_SSA
-                        else -> MimeTypes.APPLICATION_SUBRIP
-                    }
-                )
-                .setLanguage(lang)
-                .setLabel(
-                    when (lang) {
-                        "ar" -> "العربية"
-                        "en" -> "English"
-                        else -> lang ?: name
-                    }
-                )
-                .setSelectionFlags(if (lang == "ar") C.SELECTION_FLAG_DEFAULT else 0)
-                .build()
-        }
-        return MediaItem.Builder().setUri(uri).setSubtitleConfigurations(configs).build()
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideBars()
     }
 
-    private fun cycleFit() {
-        resizeMode = when (resizeMode) {
-            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-        }
-        view.resizeMode = resizeMode
+    private fun saveCurrentPosition() {
+        if (growing) return
+        val id = player.currentMediaItem?.mediaId ?: return
+        prefs.savePosition(id, player.currentPosition, player.duration.takeIf { it != C.TIME_UNSET } ?: 0)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        player?.let { outState.putLong("pos", it.currentPosition) }
+        outState.putLong("pos", player.currentPosition)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveCurrentPosition()
     }
 
     override fun onStop() {
         super.onStop()
-        player?.pause()
+        // Closing the small window (or leaving without it) stops the sound.
+        player.pause()
     }
 
     override fun onDestroy() {
+        saveCurrentPosition()
         main.removeCallbacksAndMessages(null)
-        player?.release()
-        player = null
+        player.release()
         super.onDestroy()
     }
 
     companion object {
         const val EXTRA_TITLE = "title"
         const val EXTRA_GROWING = "growing"
-        const val EXTRA_SUBS = "subs"
-        const val EXTRA_SUB_NAMES = "subNames"
+        const val EXTRA_PLAYLIST = "playlist"
+        const val EXTRA_INDEX = "index"
 
         fun canPlay(name: String, category: String? = null): Boolean =
             FileUtils.categoryOf(name) in listOf("Video", "Music") || category in listOf("Video", "Music")
 
-        /** [subs] = (uri, file name) of subtitles saved with the film. */
-        fun open(ctx: Context, uri: Uri, title: String, growing: Boolean = false, subs: List<Pair<String, String>> = emptyList()) {
+        /** One file (e.g. a torrent still downloading). */
+        fun open(ctx: Context, uri: Uri, title: String, growing: Boolean = false) {
             ctx.startActivity(
                 Intent(ctx, PlayerActivity::class.java)
                     .setData(uri)
                     .putExtra(EXTRA_TITLE, title)
                     .putExtra(EXTRA_GROWING, growing)
-                    .putStringArrayListExtra(EXTRA_SUBS, ArrayList(subs.map { it.first }))
-                    .putStringArrayListExtra(EXTRA_SUB_NAMES, ArrayList(subs.map { it.second }))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+
+        /** A list (the folder's videos) starting at [index]; next/previous move through it. */
+        fun openList(ctx: Context, list: List<PlayItem>, index: Int) {
+            val a = JSONArray()
+            for (it in list) {
+                val subs = JSONArray()
+                it.subs.forEach { s -> subs.put(JSONObject().put("uri", s.uri).put("name", s.name)) }
+                a.put(JSONObject().put("uri", it.uri).put("title", it.title).put("subs", subs))
+            }
+            ctx.startActivity(
+                Intent(ctx, PlayerActivity::class.java)
+                    .putExtra(EXTRA_PLAYLIST, a.toString())
+                    .putExtra(EXTRA_INDEX, index)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }

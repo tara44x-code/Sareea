@@ -36,6 +36,15 @@ object Subtitles {
         return "%02d:%02d:%02d,%03d".format(h, min, s, ms)
     }
 
+    private val srtTimeRe = Regex("""(\d{1,2}):(\d{2}):(\d{2}),(\d{3})""")
+
+    /** Moves every time in an SRT text by [ms] (negative = earlier). */
+    fun shift(srt: String, ms: Long): String = srt.replace(srtTimeRe) { m ->
+        val t = (m.groupValues[1].toLong() * 3600_000 + m.groupValues[2].toLong() * 60_000 +
+            m.groupValues[3].toLong() * 1000 + m.groupValues[4].toLong() + ms).coerceAtLeast(0)
+        "%02d:%02d:%02d,%03d".format(t / 3600_000, t / 60_000 % 60, t / 1000 % 60, t % 1000)
+    }
+
     fun convert(vtt: String): String {
         val blocks = vtt.replace("\r\n", "\n").replace('\r', '\n').split(Regex("\n{2,}"))
         val sb = StringBuilder()

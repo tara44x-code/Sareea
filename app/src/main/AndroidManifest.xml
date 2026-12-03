@@ -124,9 +124,13 @@
         <activity
             android:name=".ui.PlayerActivity"
             android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=".player"
+            android:autoRemoveFromRecents="true"
+            android:resizeableActivity="true"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:supportsPictureInPicture="false" />
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:supportsPictureInPicture="true" />
 
         <!-- Reads the copied link and starts it (widget, notification, quick tile) -->
         <activity

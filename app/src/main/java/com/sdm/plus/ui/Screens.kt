@@ -519,7 +519,7 @@ private fun DownloadCard(
     val open = {
         if (item.status == Status.COMPLETED) {
                 if (item.finalUri != null && com.sdm.plus.App.instance.settings.builtInPlayer && PlayerActivity.canPlay(item.fileName, item.category))
-                    PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName, subs = subtitlesFor(engine, item))
+                    openInPlayer(context, engine, item)
                 else if (item.finalUri != null) FileUtils.open(context, item)
                 else Toast.makeText(context, torrentSaved, Toast.LENGTH_LONG).show()
             }
@@ -638,7 +638,7 @@ private fun DownloadCard(
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.play_in_sdm)) },
                             leadingIcon = { Icon(Icons.Filled.OndemandVideo, null) },
-                            onClick = { menu = false; PlayerActivity.open(context, Uri.parse(item.finalUri), item.fileName, subs = subtitlesFor(engine, item)) },
+                            onClick = { menu = false; openInPlayer(context, engine, item) },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.open_with)) },
@@ -1327,6 +1327,24 @@ private fun ExtraSettings(settings: Settings) {
             Text(stringResource(R.string.backup_import))
         }
     }
+}
+
+/**
+ * Opens a finished video in the SDM player together with the other videos of the same folder
+ * (next / previous), each with its own subtitle files.
+ */
+private fun openInPlayer(context: android.content.Context, engine: DownloadEngine, item: DownloadItem) {
+    val done = engine.items.value.filter {
+        it.status == Status.COMPLETED && it.finalUri != null && PlayerActivity.canPlay(it.fileName, it.category) &&
+            it.fileName.substringAfterLast('.', "").lowercase() !in setOf("srt", "vtt", "ass", "ssa")
+    }
+    val siblings = done.filter { if (item.folder != null) it.folder == item.folder else it.folder == null && it.category == item.category }
+        .sortedBy { it.createdAt }
+        .ifEmpty { listOf(item) }
+    val list = siblings.map { v ->
+        PlayItem(v.finalUri!!, v.fileName, subtitlesFor(engine, v).map { (u, n) -> SubSrc(u, n) })
+    }
+    PlayerActivity.openList(context, list, siblings.indexOfFirst { it.id == item.id }.coerceAtLeast(0))
 }
 
 /** Subtitles saved in the same folder as this film (from the capture), for the SDM player. */

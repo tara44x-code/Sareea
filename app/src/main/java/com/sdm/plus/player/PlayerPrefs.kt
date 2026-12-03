@@ -1,0 +1,96 @@
+package com.sdm.plus.player
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import androidx.media3.ui.CaptionStyleCompat
+import java.io.File
+
+/** Saved player choices: subtitle look, display mode, where each video stopped, OpenSubtitles account. */
+class PlayerPrefs(private val ctx: Context) {
+    private val p = ctx.getSharedPreferences("player", Context.MODE_PRIVATE)
+
+    // ---------------------------------------------------------------- subtitle look
+    var subSize: Float
+        get() = p.getFloat("subSize", 20f)
+        set(v) = p.edit().putFloat("subSize", v).apply()
+
+    var subColor: Int
+        get() = p.getInt("subColor", Color.WHITE)
+        set(v) = p.edit().putInt("subColor", v).apply()
+
+    /** Background box behind the text (0 = none). */
+    var subBgColor: Int
+        get() = p.getInt("subBgColor", Color.TRANSPARENT)
+        set(v) = p.edit().putInt("subBgColor", v).apply()
+
+    /** CaptionStyleCompat.EDGE_TYPE_* */
+    var subEdge: Int
+        get() = p.getInt("subEdge", CaptionStyleCompat.EDGE_TYPE_OUTLINE)
+        set(v) = p.edit().putInt("subEdge", v).apply()
+
+    var subEdgeColor: Int
+        get() = p.getInt("subEdgeColor", Color.BLACK)
+        set(v) = p.edit().putInt("subEdgeColor", v).apply()
+
+    /** 0 = default, 1 = sans bold, 2 = serif, 3 = mono, 4 = condensed, 9 = font file chosen by the user */
+    var subFont: Int
+        get() = p.getInt("subFont", 1)
+        set(v) = p.edit().putInt("subFont", v).apply()
+
+    /** Distance from the bottom, 0..0.4 of the screen height. */
+    var subBottom: Float
+        get() = p.getFloat("subBottom", 0.08f)
+        set(v) = p.edit().putFloat("subBottom", v).apply()
+
+    val customFontFile: File get() = File(ctx.filesDir, "fonts/subtitle-font")
+
+    fun typeface(): Typeface = when (subFont) {
+        1 -> Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        2 -> Typeface.SERIF
+        3 -> Typeface.MONOSPACE
+        4 -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        9 -> runCatching { Typeface.createFromFile(customFontFile) }.getOrDefault(Typeface.DEFAULT)
+        else -> Typeface.DEFAULT
+    }
+
+    fun captionStyle() = CaptionStyleCompat(
+        subColor, subBgColor, Color.TRANSPARENT, subEdge, subEdgeColor, typeface(),
+    )
+
+    // ---------------------------------------------------------------- display
+    /** ResizeChoice.ordinal */
+    var resize: Int
+        get() = p.getInt("resize", 0)
+        set(v) = p.edit().putInt("resize", v).apply()
+
+    // ---------------------------------------------------------------- resume
+    fun position(key: String): Long = p.getLong("pos:$key", 0)
+    fun savePosition(key: String, pos: Long, duration: Long) {
+        val e = p.edit()
+        // Near the start or the end: start from the beginning next time.
+        if (pos < 10_000 || (duration > 0 && pos > duration - 20_000)) e.remove("pos:$key") else e.putLong("pos:$key", pos)
+        e.apply()
+    }
+
+    // ---------------------------------------------------------------- OpenSubtitles
+    var osApiKey: String
+        get() = p.getString("osKey", "").orEmpty()
+        set(v) = p.edit().putString("osKey", v.trim()).apply()
+
+    var osUser: String
+        get() = p.getString("osUser", "").orEmpty()
+        set(v) = p.edit().putString("osUser", v.trim()).apply()
+
+    var osPass: String
+        get() = p.getString("osPass", "").orEmpty()
+        set(v) = p.edit().putString("osPass", v).apply()
+
+    var osToken: String
+        get() = p.getString("osToken", "").orEmpty()
+        set(v) = p.edit().putString("osToken", v).apply()
+
+    var subLangs: String
+        get() = p.getString("subLangs", "ar,en").orEmpty()
+        set(v) = p.edit().putString("subLangs", v.trim()).apply()
+}
