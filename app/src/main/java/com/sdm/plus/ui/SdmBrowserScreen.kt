@@ -473,14 +473,15 @@ fun SdmBrowserScreen(
         is Capture.Result -> CaptureDialog(
             c.found, c.subs,
             onDismiss = { capture = null },
-            onPickSub = { sub ->
+            sniff = { u -> CaptureSave.sniffLang(u, cookiesForPick[u], c.referers[u] ?: c.pageUrl, null) },
+            onPickSubs = { chosen ->
                 capture = null
-                val name = CaptureSave.save(engine, c, null, listOf(sub), c.titles, { cookiesForPick[it] }, null)
+                val name = CaptureSave.save(engine, c, null, chosen, c.titles, { cookiesForPick[it] }, null)
                 Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
             },
-        ) { f, withSubs ->
+        ) { f, chosen ->
             capture = null
-            val name = CaptureSave.save(engine, c, f, if (withSubs) c.subs else emptyList(), c.titles, { cookiesForPick[it] }, null)
+            val name = CaptureSave.save(engine, c, f, chosen, c.titles, { cookiesForPick[it] }, null)
             Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
         }
     }

@@ -346,4 +346,9 @@
     <string name="update_channel">الإصدارات الجديدة</string>
     <string name="update_notif_title">إصدار جديد من SDM+: %1$s</string>
     <string name="update_ignore">تجاهل</string>
+    <string name="capture_subs_pick">الترجمات: %1$d من %2$d محددة</string>
+    <string name="capture_sub_checking">دا أشوف اللغة…</string>
+    <string name="capture_subs_then_video">أشّر الترجمات اللي تريدها، وبعدين دوس على الفيديو جوّا.</string>
+    <string name="capture_plus_subs">+ %1$d ترجمة</string>
+    <string name="capture_subs_only">الترجمات بس (%1$d)</string>
 </resources>

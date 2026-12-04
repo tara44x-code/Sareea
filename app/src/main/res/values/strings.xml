@@ -346,4 +346,9 @@
     <string name="update_channel">New versions</string>
     <string name="update_notif_title">New SDM+ version: %1$s</string>
     <string name="update_ignore">Ignore</string>
+    <string name="capture_subs_pick">Subtitles: %1$d of %2$d ticked</string>
+    <string name="capture_sub_checking">Checking language…</string>
+    <string name="capture_subs_then_video">Tick the subtitles you want, then tap a video below.</string>
+    <string name="capture_plus_subs">+ %1$d subtitles</string>
+    <string name="capture_subs_only">Subtitles only (%1$d)</string>
 </resources>

@@ -53,8 +53,80 @@ internal object CaptureSave {
     fun pickTitle(pageUrl: String, vararg candidates: String?): String? =
         candidates.firstNotNullOfOrNull { cleanTitle(it, pageUrl) }
 
+    /** Language code from a label/name, or null when they say nothing. */
+    fun knownLang(label: String, url: String): String? =
+        langCode(label, url).takeIf { it.length in 2..3 && it.all { c -> c in 'a'..'z' } }
+
+    fun langName(code: String): String = when (code) {
+        "ar" -> "العربية"; "en" -> "English"; "fr" -> "Français"; "tr" -> "Türkçe"; "fa" -> "فارسی"
+        "ku" -> "کوردی"; "es" -> "Español"; "de" -> "Deutsch"; "it" -> "Italiano"; "pt" -> "Português"
+        "ru" -> "Русский"; "hi" -> "हिन्दी"; "ur" -> "اردو"; "id" -> "Indonesia"
+        else -> code.uppercase()
+    }
+
+    private val sniffClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** Reads the start of a subtitle file (a few KB) and tells its language from the text. */
+    suspend fun sniffLang(url: String, cookie: String?, referer: String?, userAgent: String?): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val b = okhttp3.Request.Builder().url(url)
+                    .header("Range", "bytes=0-12287")
+                    .header("User-Agent", userAgent ?: DownloadEngine.UA)
+                cookie?.takeIf { it.isNotBlank() }?.let { b.header("Cookie", it) }
+                referer?.let { b.header("Referer", it) }
+                sniffClient.newCall(b.build()).execute().use { r ->
+                    if (!r.isSuccessful) return@use null
+                    val bytes = r.body?.source()?.let { s -> s.request(12288); s.buffer.readByteArray(minOf(s.buffer.size, 12288)) } ?: return@use null
+                    detectLang(com.sdm.plus.player.SubText.decode(bytes))
+                }
+            }.getOrNull()
+        }
+
+    /** Language of subtitle text: by alphabet, then by common words. */
+    fun detectLang(raw: String): String? {
+        // Only the spoken lines: no times, numbers or tags.
+        val text = raw.lineSequence()
+            .filterNot { it.contains("-->") || it.isBlank() || it.trim().all { c -> c.isDigit() } || it.startsWith("WEBVTT") }
+            .joinToString(" ").replace(Regex("<[^>]+>|\\{[^}]*\\}"), " ")
+        val letters = text.count { it.isLetter() }
+        if (letters < 20) return null
+        val arabicScript = text.count { it in '\u0600'..'\u06FF' }
+        if (arabicScript * 2 > letters) {
+            val kurdish = text.count { it in "ڕڵۆێ" }
+            val persian = text.count { it in "پچژگی" + "\u06A9" }
+            return when {
+                kurdish * 50 > arabicScript -> "ku"
+                persian * 25 > arabicScript -> "fa"
+                else -> "ar"
+            }
+        }
+        if (text.count { it in '\u0400'..'\u04FF' } * 2 > letters) return "ru"
+        if (text.count { it in '\u0900'..'\u097F' } * 2 > letters) return "hi"
+        if (text.count { it in "ğışĞİŞ" } * 100 > letters) return "tr"
+        val words = text.lowercase().split(Regex("[^\\p{L}']+")).filter { it.isNotEmpty() }
+        val sets = mapOf(
+            "en" to setOf("the", "you", "and", "is", "to", "what", "it", "that", "i'm", "don't", "of", "this"),
+            "fr" to setOf("le", "les", "vous", "est", "pas", "je", "que", "et", "une", "c'est", "nous"),
+            "es" to setOf("el", "que", "los", "es", "por", "una", "qué", "está", "para", "no", "se"),
+            "de" to setOf("der", "die", "und", "ist", "nicht", "ich", "das", "sie", "du", "ein"),
+            "it" to setOf("il", "che", "non", "è", "di", "per", "sono", "una", "lo", "ma"),
+            "pt" to setOf("que", "não", "você", "uma", "é", "com", "para", "os", "do", "está"),
+            "id" to setOf("yang", "tidak", "ini", "itu", "aku", "kau", "dan", "apa", "kita"),
+        )
+        val best = sets.mapValues { (_, w) -> words.count { it in w } }.maxByOrNull { it.value } ?: return null
+        return best.key.takeIf { best.value >= 4 }
+    }
+
     private fun langCode(label: String, url: String): String {
         val l = label.lowercase()
+        // Already a language code (from the language check).
+        if (l.length in 2..3 && l.all { it in 'a'..'z' } && l in setOf("ar", "en", "fr", "tr", "fa", "ku", "es", "de", "it", "pt", "ru", "hi", "ur", "id")) return l
         return when {
             "arab" in l || "عرب" in l || l == "ar" -> "ar"
             "engl" in l || "انكل" in l || "انجل" in l || "إنجل" in l || "انگل" in l || l == "en" -> "en"

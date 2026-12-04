@@ -76,6 +76,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -831,15 +833,16 @@ fun BrowserScreen(
         is Capture.Result -> CaptureDialog(
             c.found, c.subs,
             onDismiss = { capture = null },
-            onPickSub = { sub ->
+            sniff = { u -> CaptureSave.sniffLang(u, CookieManager.getInstance().getCookie(u), c.referers[u] ?: c.pageUrl, c.userAgent) },
+            onPickSubs = { chosen ->
                 capture = null
-                val name = CaptureSave.save(engine, c, null, listOf(sub), c.titles, { CookieManager.getInstance().getCookie(it) }, c.userAgent)
+                val name = CaptureSave.save(engine, c, null, chosen, c.titles, { CookieManager.getInstance().getCookie(it) }, c.userAgent)
                 Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
             },
-        ) { f, withSubs ->
+        ) { f, chosen ->
             capture = null
             val name = CaptureSave.save(
-                engine, c, f, if (withSubs) c.subs else emptyList(), c.titles,
+                engine, c, f, chosen, c.titles,
                 { CookieManager.getInstance().getCookie(it) }, c.userAgent,
             )
             Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
@@ -947,39 +950,134 @@ internal fun qualityText(q: Int, label: String?): String = when {
     else -> "?"
 }
 
+/**
+ * What the capture found. Subtitles first: each has its own tick and language
+ * (read from the file itself when the site does not say); the languages you ticked last time are
+ * ticked again (Arabic the first time). Tapping a video downloads it with the ticked subtitles only.
+ */
 @Composable
 internal fun CaptureDialog(
     found: List<VideoCapture.Found>,
     subs: List<Pair<String, String>>,
     onDismiss: () -> Unit,
-    onPickSub: (Pair<String, String>) -> Unit,
-    onPick: (VideoCapture.Found, Boolean) -> Unit,
+    sniff: suspend (String) -> String?,
+    onPickSubs: (List<Pair<String, String>>) -> Unit,
+    onPick: (VideoCapture.Found, List<Pair<String, String>>) -> Unit,
 ) {
     val ctx = LocalContext.current
-    var withSubs by remember { mutableStateOf(subs.isNotEmpty()) }
+    val settings = com.sdm.plus.App.instance.settings
+    // Same subtitle linked twice → once.
+    val list = remember(subs) { subs.distinctBy { it.first.substringBefore('?') } }
+    // Language of each subtitle: from its name/label now, from its text when that says nothing.
+    val langs = remember(list) { mutableStateMapOf<String, String>().apply { list.forEach { (u, l) -> CaptureSave.knownLang(l, u)?.let { put(u, it) } } } }
+    val checking = remember(list) { mutableStateMapOf<String, Boolean>() }
+    val selected = remember(list) { mutableStateListOf<String>() }
+    var touched by remember(list) { mutableStateOf(false) }
+    val wanted = remember { settings.subPick.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
+
+    /** Tick the first subtitle of each language you usually want (until you change the ticks yourself). */
+    fun autoSelect() {
+        if (touched) return
+        for (lang in wanted) {
+            if (list.any { it.first in selected && langs[it.first] == lang }) continue
+            list.firstOrNull { langs[it.first] == lang }?.let { selected.add(it.first) }
+        }
+    }
+    LaunchedEffect(list) {
+        autoSelect()
+        list.filter { langs[it.first] == null }.forEach { (u, _) ->
+            launch {
+                checking[u] = true
+                val l = runCatching { sniff(u) }.getOrNull()
+                checking.remove(u)
+                if (l != null) { langs[u] = l; autoSelect() }
+            }
+        }
+    }
+    fun chosen(): List<Pair<String, String>> = list.filter { it.first in selected }.map { (u, l) -> u to (langs[u] ?: l) }
+    fun saveChoice() {
+        settings.subPick = chosen().mapNotNull { (u, _) -> langs[u] }.distinct().joinToString(",")
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.capture_title)) },
         text = {
-            if (found.isEmpty() && subs.isEmpty()) {
+            if (found.isEmpty() && list.isEmpty()) {
                 Text(stringResource(R.string.capture_none))
             } else {
-                LazyColumn(Modifier.heightIn(max = 460.dp)) {
-                    if (subs.isNotEmpty() && found.isNotEmpty()) {
+                LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                    if (list.isNotEmpty()) {
                         item {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {
+                                Icon(Icons.Filled.Subtitles, null, tint = Neon.Cyan)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    stringResource(R.string.capture_subs_pick, selected.size, list.size),
+                                    style = MaterialTheme.typography.titleSmall, color = Neon.Cyan,
+                                )
+                            }
+                        }
+                        items(list, key = { it.first }) { (url, label) ->
+                            val on = url in selected
+                            val code = langs[url]
                             Row(
-                                Modifier.fillMaxWidth().clickable { withSubs = !withSubs },
+                                Modifier.fillMaxWidth().clickable {
+                                    touched = true
+                                    if (on) selected.remove(url) else selected.add(url)
+                                },
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Checkbox(checked = withSubs, onCheckedChange = { withSubs = it })
-                                Text(stringResource(R.string.with_subtitles, subs.size), style = MaterialTheme.typography.titleSmall, color = Neon.Cyan)
+                                Checkbox(checked = on, onCheckedChange = {
+                                    touched = true
+                                    if (it) selected.add(url) else selected.remove(url)
+                                })
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            when {
+                                                code != null -> CaptureSave.langName(code)
+                                                checking[url] == true -> stringResource(R.string.capture_sub_checking)
+                                                else -> label.ifBlank { stringResource(R.string.subtitle) }
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (code == "ar") Neon.Violet else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        if (checking[url] == true) {
+                                            Spacer(Modifier.width(6.dp))
+                                            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                                        }
+                                    }
+                                    Text(
+                                        (if (label.isNotBlank() && code != null && CaptureSave.langName(code) != label) "$label • " else "") +
+                                            FileUtils.nameFrom(null, url, null),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    VideoCapture.extOf(url).uppercase().ifEmpty { "SRT" },
+                                    style = MaterialTheme.typography.labelSmall, color = Neon.Cyan,
+                                    modifier = Modifier
+                                        .border(1.dp, Neon.Cyan.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
                             }
+                        }
+                        item {
+                            if (found.isNotEmpty()) Text(
+                                stringResource(R.string.capture_subs_then_video),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 6.dp),
+                            )
                             HorizontalDivider()
                         }
                     }
                     items(found) { f ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { onPick(f, withSubs) }.padding(vertical = 10.dp),
+                            Modifier.fillMaxWidth().clickable { saveChoice(); onPick(f, chosen()) }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -1013,7 +1111,7 @@ internal fun CaptureDialog(
                                             VideoCapture.Source.STREAM -> R.string.capture_src_stream
                                             VideoCapture.Source.SITE -> R.string.capture_src_site
                                         }
-                                    ),
+                                    ) + if (selected.isNotEmpty()) " • " + stringResource(R.string.capture_plus_subs, selected.size) else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1027,48 +1125,15 @@ internal fun CaptureDialog(
                         }
                         HorizontalDivider()
                     }
-                    if (subs.isNotEmpty()) {
-                        item {
-                            Text(
-                                stringResource(R.string.subtitles_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-                            )
-                        }
-                        items(subs) { sub ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { onPickSub(sub) }.padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Filled.Subtitles, null, tint = Neon.Cyan)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        sub.second.ifBlank { langFromUrl(sub.first) ?: stringResource(R.string.subtitle) },
-                                        style = MaterialTheme.typography.titleSmall,
-                                    )
-                                    Text(
-                                        FileUtils.nameFrom(null, sub.first, null),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Text(
-                                    VideoCapture.extOf(sub.first).uppercase().ifEmpty { "SRT" },
-                                    style = MaterialTheme.typography.labelSmall, color = Neon.Cyan,
-                                    modifier = Modifier
-                                        .border(1.dp, Neon.Cyan.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                                )
-                            }
-                            HorizontalDivider()
-                        }
-                    }
                 }
             }
         },
-        confirmButton = {},
+        // Subtitles alone (no video).
+        confirmButton = {
+            if (selected.isNotEmpty()) TextButton(onClick = { saveChoice(); onPickSubs(chosen()) }) {
+                Text(stringResource(R.string.capture_subs_only, selected.size))
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
