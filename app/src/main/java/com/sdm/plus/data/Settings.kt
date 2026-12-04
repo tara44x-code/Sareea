@@ -145,8 +145,8 @@ class Settings(context: Context) {
         get() = p.getInt("notifiedUpdate", 0)
         set(v) = p.edit().putInt("notifiedUpdate", v).apply()
 
-    /** Subtitle languages ticked in the capture window last time ("ar" to start with). */
-    var subPick: String
-        get() = p.getString("subPick", "ar").orEmpty()
-        set(v) = p.edit().putString("subPick", v).apply()
+    /** Subtitle saved with a captured video: "ar", "en" or "off". */
+    var captureSubLang: String
+        get() = p.getString("captureSubLang", "ar").orEmpty()
+        set(v) = p.edit().putString("captureSubLang", v).apply()
 }

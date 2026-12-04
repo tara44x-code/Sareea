@@ -997,6 +997,7 @@ private fun SettingsScreen(settings: Settings, onOpenInSdm: (String) -> Unit, on
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            CaptureSubSetting(settings)
             UBlockSection(onOpenInSdm)
             HorizontalDivider()
             Text(
@@ -1339,13 +1340,45 @@ private fun openInPlayer(context: android.content.Context, engine: DownloadEngin
     PlayerActivity.openList(context, list, siblings.indexOfFirst { it.id == item.id }.coerceAtLeast(0))
 }
 
-/** Subtitles saved in the same folder as this film (from the capture), for the SDM player. */
+/**
+ * Subtitles of this video only: the ones saved for it in the capture; for older downloads,
+ * files in its folder with exactly its name (Film.ar.srt for Film.mp4) — never another episode's.
+ */
 private fun subtitlesFor(engine: DownloadEngine, item: DownloadItem): List<Pair<String, String>> {
+    val done = engine.items.value.filter {
+        it.id != item.id && it.status == Status.COMPLETED && it.finalUri != null &&
+            it.fileName.substringAfterLast('.', "").lowercase() in setOf("srt", "vtt", "ass", "ssa")
+    }
+    val linked = done.filter { it.parentId == item.id }
+    if (linked.isNotEmpty()) return linked.map { it.finalUri!! to it.fileName }
     val folder = item.folder ?: return emptyList()
-    return engine.items.value
+    val base = (if (item.fileName.contains('.')) item.fileName.substringBeforeLast('.') else item.fileName).lowercase() + "."
+    return done.filter { it.folder == folder && it.parentId == null && it.fileName.lowercase().startsWith(base) }
         .filter {
-            it.id != item.id && it.folder == folder && it.status == Status.COMPLETED && it.finalUri != null &&
-                it.fileName.substringAfterLast('.', "").lowercase() in setOf("srt", "vtt", "ass", "ssa")
+            // "Film.ar.srt" belongs to "Film", but "Film (2).ar.srt" does not.
+            val rest = it.fileName.substring(base.length).substringBeforeLast('.')
+            rest.isEmpty() || rest.split('.').all { p -> p.length in 1..3 }
         }
         .map { it.finalUri!! to it.fileName }
+}
+
+/** Which subtitle comes with a captured video: Arabic, English or none. */
+@Composable
+private fun CaptureSubSetting(settings: Settings) {
+    var lang by remember { mutableStateOf(settings.captureSubLang) }
+    Text(stringResource(R.string.set_capture_sub), style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("ar" to R.string.lang_arabic, "en" to R.string.lang_english, "off" to R.string.sub_none).forEach { (k, res) ->
+            androidx.compose.material3.FilterChip(
+                selected = lang == k,
+                onClick = { lang = k; settings.captureSubLang = k },
+                label = { Text(stringResource(res)) },
+            )
+        }
+    }
+    Text(
+        stringResource(R.string.set_capture_sub_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

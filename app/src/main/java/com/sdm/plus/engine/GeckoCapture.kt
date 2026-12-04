@@ -17,6 +17,11 @@ object GeckoCapture {
     private val lock = Any()
     private val media = LinkedHashMap<String, Hit>()
     private val subs = LinkedHashMap<String, Pair<Hit?, String>>() // url -> (hit, label)
+    // When each subtitle was seen, and when the page last moved to another video (same site, new address).
+    private val subSeen = HashMap<String, Long>()
+    private var pageChangedAt = 0L
+    // Subtitles attached to the <video> playing now (from the page itself): the surest ones.
+    private var currentTracks: List<String> = emptyList()
     private val dom = LinkedHashMap<String, VideoCapture.DomVideo>()
     // Embedded players (iframes) on the page: the site extractor can read many of them (ok.ru, dood, …)
     private val frames = LinkedHashSet<String>()
@@ -32,10 +37,23 @@ object GeckoCapture {
 
     fun mediaCount(): Int = synchronized(lock) { media.size }
 
+    /**
+     * The page moved to another video without loading a new page (e.g. next episode on Cinemana):
+     * subtitles seen before belong to the other episode.
+     */
+    fun newVideoPage() {
+        synchronized(lock) {
+            pageChangedAt = System.currentTimeMillis()
+            currentTracks = emptyList()
+        }
+    }
+
     fun reset() {
         synchronized(lock) {
             media.clear()
             subs.clear()
+            subSeen.clear()
+            currentTracks = emptyList()
             dom.clear()
             frames.clear()
             titles = emptyList()
@@ -74,6 +92,7 @@ object GeckoCapture {
                     val url = m.optString("url")
                     if (url.startsWith("http") && subs.size < 40 && url !in subs) {
                         subs[url] = Hit(url, m.optString("mime"), m.optLong("size", -1), m.optString("referer"), m.optString("cookie")) to ""
+                        subSeen[url] = System.currentTimeMillis()
                         changed = true
                     }
                 }
@@ -89,6 +108,10 @@ object GeckoCapture {
                         dom[src.ifEmpty { "blob:$i" }] = VideoCapture.DomVideo(src, v.optInt("w"), v.optInt("h"), v.optDouble("d", 0.0))
                     }
                     val tracks = m.optJSONArray("tracks")
+                    if (tracks != null && m.optBoolean("top", true)) {
+                        val srcs = (0 until tracks.length()).mapNotNull { tracks.optJSONObject(it)?.optString("src") }.filter { it.startsWith("http") }
+                        if (srcs.isNotEmpty()) currentTracks = srcs
+                    }
                     if (tracks != null) for (i in 0 until tracks.length()) {
                         val t = tracks.optJSONObject(i) ?: continue
                         val src = t.optString("src")
@@ -96,6 +119,7 @@ object GeckoCapture {
                             val label = t.optString("label")
                             val old = subs[src]
                             subs[src] = (old?.first) to label.ifEmpty { old?.second.orEmpty() }
+                            subSeen[src] = System.currentTimeMillis()
                             changed = changed || old == null
                         }
                     }
@@ -121,12 +145,26 @@ object GeckoCapture {
         val titles: List<String> = emptyList(),
     )
 
+    /** Subtitles of the video playing now: its own tracks, else those seen since it opened, else all. */
+    private fun currentSubs(): List<Pair<String, Pair<Hit?, String>>> {
+        val all = subs.entries.map { it.key to it.value }
+        if (currentTracks.isNotEmpty()) {
+            val mine = all.filter { it.first in currentTracks }
+            if (mine.isNotEmpty()) return mine
+        }
+        if (pageChangedAt > 0) {
+            val recent = all.filter { (subSeen[it.first] ?: 0) >= pageChangedAt }
+            if (recent.isNotEmpty()) return recent
+        }
+        return all
+    }
+
     fun snapshot(): Snapshot = synchronized(lock) {
         val all = media.values.toList()
         val subHits = subs.mapNotNull { (u, v) -> v.first?.let { u to it } }
         Snapshot(
             media = all,
-            subs = subs.map { (u, v) -> u to v.second },
+            subs = currentSubs().map { (u, v) -> u to v.second },
             dom = dom.values.toList(),
             referers = (all.map { it.url to it.referer } + subHits.map { it.first to it.second.referer }).filter { it.second.isNotEmpty() }.toMap(),
             cookies = (all.map { it.url to it.cookie } + subHits.map { it.first to it.second.cookie }).filter { it.second.isNotEmpty() }.toMap(),

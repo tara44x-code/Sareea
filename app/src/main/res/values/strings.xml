@@ -351,4 +351,13 @@
     <string name="capture_subs_then_video">Tick the subtitles you want, then tap a video below.</string>
     <string name="capture_plus_subs">+ %1$d subtitles</string>
     <string name="capture_subs_only">Subtitles only (%1$d)</string>
+    <string name="capture_sub_comes">%1$s subtitle comes with the video</string>
+    <string name="capture_sub_missing">No %1$s subtitle on this page</string>
+    <string name="capture_plus_sub">+ %1$s subtitle</string>
+    <string name="capture_sub_only">Subtitle only</string>
+    <string name="set_capture_sub">Subtitle with captured videos</string>
+    <string name="set_capture_sub_hint">One subtitle is saved next to the video with the same name, so players show it by themselves.</string>
+    <string name="lang_arabic">Arabic</string>
+    <string name="lang_english">English</string>
+    <string name="sub_none">None</string>
 </resources>

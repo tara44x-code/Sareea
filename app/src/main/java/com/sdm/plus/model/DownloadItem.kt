@@ -72,6 +72,8 @@ data class DownloadItem(
     val keepName: Boolean = false,
     // Saved in Download/SDM/<folder>/ (film and its subtitles together); null = by type
     val folder: String? = null,
+    // A subtitle saved for this video (id of the video): the player loads only these with it
+    val parentId: String? = null,
 ) {
     val progress: Float
         get() = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f

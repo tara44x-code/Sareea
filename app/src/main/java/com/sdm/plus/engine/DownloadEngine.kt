@@ -140,19 +140,21 @@ class DownloadEngine(
     /** Plain file download, skipping detection (used by the browser's download catcher). */
     fun addHttp(
         url: String, fileName: String?, cookie: String?, referer: String?, userAgent: String?,
-        keepName: Boolean = false, folder: String? = null,
-    ) {
+        keepName: Boolean = false, folder: String? = null, parentId: String? = null,
+    ): String {
         val name = fileName ?: FileUtils.nameFrom(null, url, null)
+        val id = UUID.randomUUID().toString()
         append(
             listOf(
                 DownloadItem(
-                    id = UUID.randomUUID().toString(), url = url, fileName = name,
+                    id = id, url = url, fileName = name,
                     category = FileUtils.categoryOf(name), createdAt = System.currentTimeMillis(),
                     cookie = cookie, referer = referer, userAgent = userAgent,
-                    keepName = keepName && fileName != null, folder = folder,
+                    keepName = keepName && fileName != null, folder = folder, parentId = parentId,
                 )
             )
         )
+        return id
     }
 
     fun addMedia(
@@ -160,17 +162,15 @@ class DownloadEngine(
         cookie: String? = null, referer: String? = null, userAgent: String? = null,
         playlistItems: String? = null,
         keepName: Boolean = false, folder: String? = null,
-    ) {
-        append(
-            listOf(
-                newMedia(url, System.currentTimeMillis(), format, label, title)
-                    .copy(
-                        playlist = playlist, cookie = cookie, referer = referer, userAgent = userAgent,
-                        playlistItems = if (playlist) playlistItems else null,
-                        keepName = keepName && title != null && !playlist, folder = if (playlist) null else folder,
-                    )
+    ): String {
+        val item = newMedia(url, System.currentTimeMillis(), format, label, title)
+            .copy(
+                playlist = playlist, cookie = cookie, referer = referer, userAgent = userAgent,
+                playlistItems = if (playlist) playlistItems else null,
+                keepName = keepName && title != null && !playlist, folder = if (playlist) null else folder,
             )
-        )
+        append(listOf(item))
+        return item.id
     }
 
     /** [torrentBytes] = already-fetched metadata (from the picker); null = fetch when it starts. */

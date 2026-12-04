@@ -147,7 +147,15 @@ internal object CaptureSave {
     private fun folderFor(title: String): String =
         listOfNotNull(if (App.instance.settings.sortByType) "Video" else null, title).joinToString("/")
 
-    /** Starts the film (if [f] is given) and the subtitles. Returns the name shown in the toast. */
+    private val episodeRe = Regex("""(?i)(?:الحلقة|حلقة|episode|ep\.?|e)\s*0*(\d{1,4})(?!\d)""")
+
+    /** Episode number from the page (title or address), if it shows one. */
+    private fun episodeOf(texts: List<String?>): String? =
+        texts.filterNotNull().firstNotNullOfOrNull { episodeRe.find(it)?.groupValues?.get(1) }
+
+    private fun isSub(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("srt", "vtt", "ass", "ssa")
+
+    /** Starts the film (if [f] is given) and its subtitles. Returns the name shown in the toast. */
     fun save(
         engine: DownloadEngine,
         c: Capture.Result,
@@ -157,25 +165,29 @@ internal object CaptureSave {
         cookieFor: (String) -> String?,
         userAgent: String?,
     ): String {
-        val title = pickTitle(c.pageUrl, c.title, *titleCandidates.toTypedArray())
+        var title = pickTitle(c.pageUrl, c.title, *titleCandidates.toTypedArray())
             ?: f?.let { FileUtils.nameFrom(null, it.url, null).substringBeforeLast('.') }?.let { FileUtils.safe(it) }
             ?: "video"
         val folder = folderFor(title)
-
-        val used = HashSet<String>()
-        for ((url, label) in subs) {
-            val lang = langCode(label, url)
-            val base = if (lang.isEmpty()) title else "$title.$lang"
-            var name = base + "." + subExt(url)
-            var i = 2
-            while (!used.add(name.lowercase())) name = "$base.$i.${subExt(url)}".also { i++ }
-            engine.addHttp(url, name, cookieFor(url), c.referers[url] ?: c.pageUrl, userAgent, keepName = true, folder = folder)
+        // Episodes: "Series - الحلقة 2", so each episode and its subtitles have their own name.
+        val ep = episodeOf(listOf(c.title) + titleCandidates + c.pageUrl)
+        if (ep != null && episodeRe.find(title) == null) title = "$title - الحلقة $ep"
+        // A name already used in this folder gets a number, so files (and their subtitles) never mix.
+        val taken = engine.items.value
+            .filter { it.folder == folder && !isSub(it.fileName) }
+            .map { (if (it.fileName.contains('.')) it.fileName.substringBeforeLast('.') else it.fileName).lowercase() }
+            .toSet()
+        if (title.lowercase() in taken) {
+            var n = 2
+            while ("$title ($n)".lowercase() in taken) n++
+            title = "$title ($n)"
         }
 
+        var videoId: String? = null
         if (f != null) {
             val ref = f.referer ?: c.referers[f.url] ?: c.pageUrl
             val ck = cookieFor(f.url)
-            when (f.source) {
+            videoId = when (f.source) {
                 VideoCapture.Source.PAGE -> engine.addHttp(
                     f.url, title + "." + f.ext.lowercase().ifEmpty { "mp4" }, ck, ref, userAgent, keepName = true, folder = folder,
                 )
@@ -188,6 +200,19 @@ internal object CaptureSave {
                     cookie = ck, referer = c.pageUrl, userAgent = userAgent, keepName = true, folder = folder,
                 )
             }
+        }
+
+        val used = HashSet<String>()
+        for ((url, label) in subs) {
+            val lang = langCode(label, url)
+            val base = if (lang.isEmpty()) title else "$title.$lang"
+            var name = base + "." + subExt(url)
+            var i = 2
+            while (!used.add(name.lowercase())) name = "$base.$i.${subExt(url)}".also { i++ }
+            engine.addHttp(
+                url, name, cookieFor(url), c.referers[url] ?: c.pageUrl, userAgent,
+                keepName = true, folder = folder, parentId = videoId,
+            )
         }
         return title
     }

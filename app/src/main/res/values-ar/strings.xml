@@ -351,4 +351,13 @@
     <string name="capture_subs_then_video">أشّر الترجمات اللي تريدها، وبعدين دوس على الفيديو جوّا.</string>
     <string name="capture_plus_subs">+ %1$d ترجمة</string>
     <string name="capture_subs_only">الترجمات بس (%1$d)</string>
+    <string name="capture_sub_comes">ترجمة %1$s تنزل ويا الفيديو</string>
+    <string name="capture_sub_missing">ماكو ترجمة %1$s بهالصفحة</string>
+    <string name="capture_plus_sub">+ ترجمة %1$s</string>
+    <string name="capture_sub_only">الترجمة بس</string>
+    <string name="set_capture_sub">الترجمة ويا الفيديو الملتقط</string>
+    <string name="set_capture_sub_hint">تنزل ترجمة وحدة جنب الفيديو وبنفس اسمه، فالمشغّلات تشغّلها وحدها.</string>
+    <string name="lang_arabic">عربي</string>
+    <string name="lang_english">إنگليزي</string>
+    <string name="sub_none">بدون</string>
 </resources>

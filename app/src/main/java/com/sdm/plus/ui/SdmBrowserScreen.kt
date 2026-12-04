@@ -166,6 +166,8 @@ fun SdmBrowserScreen(
                 if (url != null && url.startsWith("http")) {
                     // New site: forget the files found on the previous one.
                     if (hostOf(url) != hostOf(pageUrl)) GeckoCapture.reset()
+                    // Same site, another video (next episode without a page load): its own subtitles from now on.
+                    else if (url.substringBefore('#') != pageUrl.substringBefore('#')) GeckoCapture.newVideoPage()
                     address = url
                     pageUrl = url
                 }
