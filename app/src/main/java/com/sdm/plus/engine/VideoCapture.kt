@@ -131,6 +131,18 @@ object VideoCapture {
         .followRedirects(true)
         .build()
 
+    private val idRe = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-z]{8,}|\d{5,}""")
+
+    /** IDs inside a link: sites name a video, its other qualities and its subtitles with the same ID. */
+    fun idsOf(url: String): Set<String> =
+        idRe.findAll(url.substringBefore('#').lowercase()).map { it.value }
+            .filter { it.any(Char::isDigit) && it.any { c -> c != '0' } }.toSet()
+
+    fun sameId(a: String, b: String): Boolean {
+        val x = idsOf(a)
+        return x.isNotEmpty() && idsOf(b).any { it in x }
+    }
+
     suspend fun analyze(
         ctx: Context,
         pageUrl: String,
@@ -142,6 +154,8 @@ object VideoCapture {
         referers: Map<String, String> = emptyMap(),
         cookies: Map<String, String> = emptyMap(),
         knownSizes: Map<String, Long> = emptyMap(),
+        // false when the file playing now is already known: the page address may point to another episode
+        siteExtract: Boolean = true,
     ): List<Found> = coroutineScope {
         val duration = dom.maxOfOrNull { it.duration }?.takeIf { it > 0 } ?: 0.0
         val domByUrl = dom.filter { it.src.startsWith("http") }.associateBy { it.src }
@@ -154,7 +168,7 @@ object VideoCapture {
             .take(25)
 
         // The site extractor runs alongside (max 90 s: it may try several ways), on the page and on embedded players.
-        val sites = (listOf(pageUrl) + iframes.filter { runCatching { !AdBlocker.isAd(android.net.Uri.parse(it).host) }.getOrDefault(false) }.take(3)).map { u ->
+        val sites = (if (!siteExtract) emptyList<String>() else listOf(pageUrl) + iframes.filter { runCatching { !AdBlocker.isAd(android.net.Uri.parse(it).host) }.getOrDefault(false) }.take(3)).map { u ->
             async {
                 u to withTimeoutOrNull(90_000) { runInterruptible { runCatching { MediaSupport.fetch(ctx, u) }.getOrNull() } }
             }

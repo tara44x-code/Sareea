@@ -156,9 +156,7 @@ internal object CaptureSave {
     /** True when the subtitle's link carries an ID of the video's link (same episode / same film). */
     fun matchesVideo(subUrl: String, video: VideoCapture.Found?): Boolean {
         if (video == null) return false
-        val ids = idsOf(subUrl)
-        if (ids.isEmpty()) return false
-        return listOfNotNull(video.url, video.referer).any { u -> idsOf(u).any { it in ids } }
+        return listOfNotNull(video.url, video.referer).any { VideoCapture.sameId(subUrl, it) }
     }
 
     private val episodeRe = Regex("""(?i)(?:الحلقة|حلقة|episode|ep\.?|e)\s*0*(\d{1,4})(?!\d)""")

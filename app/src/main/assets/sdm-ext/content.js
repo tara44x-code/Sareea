@@ -11,6 +11,8 @@
         w: v.videoWidth || 0,
         h: v.videoHeight || 0,
         d: isFinite(v.duration) ? v.duration : 0,
+        playing: !v.paused && !v.ended,
+        t: v.currentTime || 0,
       });
     });
     const tracks = [];
@@ -31,6 +33,9 @@
   }
   document.addEventListener("loadedmetadata", scan, true);
   document.addEventListener("play", scan, true);
+  document.addEventListener("playing", scan, true);
+  // Next episode in the same page: the player changes its file.
+  document.addEventListener("emptied", () => setTimeout(scan, 800), true);
   setTimeout(scan, 1500);
   setTimeout(scan, 5000);
 })();

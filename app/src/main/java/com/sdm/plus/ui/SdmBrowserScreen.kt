@@ -412,7 +412,10 @@ fun SdmBrowserScreen(
                                         runCatching {
                                             VideoCapture.analyze(
                                                 context, pu, snap.media.map { it.url }, snap.dom,
-                                                snap.cookies[pu], null, snap.frames, snap.referers, snap.cookies, snap.sizes,
+                                                snap.cookies[pu], null, if (snap.current != null) emptyList() else snap.frames,
+                                                snap.referers, snap.cookies, snap.sizes,
+                                                // The playing file is known: no need to ask the site (it may give another episode).
+                                                siteExtract = snap.current == null,
                                             )
                                         }.getOrDefault(emptyList())
                                     }
