@@ -360,4 +360,7 @@
     <string name="lang_arabic">Arabic</string>
     <string name="lang_english">English</string>
     <string name="sub_none">None</string>
+    <string name="capture_subs_lang">%1$s subtitles (%2$d): the marked one comes with the video</string>
+    <string name="capture_sub_match">✓ Same ID as the video</string>
+    <string name="capture_sub_none_chosen">No subtitle will come with the video.</string>
 </resources>

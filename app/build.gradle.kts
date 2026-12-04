@@ -15,7 +15,7 @@ android {
         // Each GitHub build gets a higher number, so Android always accepts it as an update.
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = if (run > 0) 1000 + run else 26
-        versionName = "4.8.1"
+        versionName = "4.8.2"
         buildConfigField("int", "BUILD_NUMBER", run.toString())
     }
 

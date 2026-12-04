@@ -860,10 +860,12 @@ class DownloadEngine(
             } else {
                 req.addOption("-f", fmt)
                     .addOption("--merge-output-format", "mp4")
-                if (settings.subtitles && item.formatLabel != "M4A") {
+                // YouTube and other sites: the subtitle language chosen in Settings, inside the video file.
+                val subLang = settings.captureSubLang
+                if (subLang != "off" && item.formatLabel != "M4A") {
                     req.addOption("--write-subs")
                         .addOption("--write-auto-subs")
-                        .addOption("--sub-langs", "ar.*,en.*")
+                        .addOption("--sub-langs", "$subLang.*")
                         .addOption("--embed-subs")
                 }
             }

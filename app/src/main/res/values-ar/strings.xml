@@ -360,4 +360,7 @@
     <string name="lang_arabic">عربي</string>
     <string name="lang_english">إنگليزي</string>
     <string name="sub_none">بدون</string>
+    <string name="capture_subs_lang">ترجمات %1$s (%2$d): المحددة تنزل ويا الفيديو</string>
+    <string name="capture_sub_match">✓ نفس رقم الفيديو</string>
+    <string name="capture_sub_none_chosen">ما راح تنزل ترجمة ويا الفيديو.</string>
 </resources>

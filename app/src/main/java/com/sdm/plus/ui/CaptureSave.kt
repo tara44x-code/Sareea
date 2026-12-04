@@ -147,6 +147,20 @@ internal object CaptureSave {
     private fun folderFor(title: String): String =
         listOfNotNull(if (App.instance.settings.sortByType) "Video" else null, title).joinToString("/")
 
+    private val idRe = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-z]{8,}|\d{5,}""")
+
+    /** IDs inside a link (GUIDs, long numbers/codes with digits): a site names a video and its subtitles with the same ID. */
+    private fun idsOf(url: String): Set<String> =
+        idRe.findAll(url.lowercase()).map { it.value }.filter { it.any(Char::isDigit) && it.any { c -> c != '0' } }.toSet()
+
+    /** True when the subtitle's link carries an ID of the video's link (same episode / same film). */
+    fun matchesVideo(subUrl: String, video: VideoCapture.Found?): Boolean {
+        if (video == null) return false
+        val ids = idsOf(subUrl)
+        if (ids.isEmpty()) return false
+        return listOfNotNull(video.url, video.referer).any { u -> idsOf(u).any { it in ids } }
+    }
+
     private val episodeRe = Regex("""(?i)(?:الحلقة|حلقة|episode|ep\.?|e)\s*0*(\d{1,4})(?!\d)""")
 
     /** Episode number from the page (title or address), if it shows one. */

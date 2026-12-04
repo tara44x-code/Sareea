@@ -951,8 +951,9 @@ internal fun qualityText(q: Int, label: String?): String = when {
 }
 
 /**
- * What the capture found. The subtitle comes by itself in the language chosen in Settings
- * (Arabic, English or none); the app reads the subtitle files to know their language when the site does not say.
+ * What the capture found, with the subtitles in the language chosen in Settings (Arabic, English or none).
+ * Only that language is listed (the app reads the files to know their language when the site does not say).
+ * The subtitle whose link carries the same ID as the video is chosen by itself and marked; tap another to change.
  */
 @Composable
 internal fun CaptureDialog(
@@ -970,30 +971,38 @@ internal fun CaptureDialog(
     val langs = remember(list) { mutableStateMapOf<String, String>().apply { list.forEach { (u, l) -> CaptureSave.knownLang(l, u)?.let { put(u, it) } } } }
     val checking = remember(list) { mutableStateMapOf<String, Boolean>() }
     var waiting by remember { mutableStateOf(false) }
+    // null = not chosen by hand (the matching one is used); "" = none chosen by hand
+    var manual by remember(list) { mutableStateOf<String?>(null) }
     LaunchedEffect(list) {
-        // Read the language only while the wanted one is not found yet.
-        for ((u, _) in list) {
-            if (langs.values.any { it == want }) break
-            if (langs[u] != null) continue
+        // Check every subtitle whose language is unknown (a few at a time).
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        list.filter { langs[it.first] == null }.forEach { (u, _) ->
             checking[u] = true
-            runCatching { sniff(u) }.getOrNull()?.let { langs[u] = it }
-            checking.remove(u)
+            launch {
+                gate.acquire()
+                try { runCatching { sniff(u) }.getOrNull()?.let { langs[u] = it } } finally { gate.release(); checking.remove(u) }
+            }
         }
     }
-    /** The one subtitle that comes with the video (first in the wanted language). */
-    fun pick(): List<Pair<String, String>> =
-        list.firstOrNull { langs[it.first] == want }?.let { listOf(it.first to want) } ?: emptyList()
+    val shown = list.filter { langs[it.first] == want }
     val busy = checking.isNotEmpty()
 
+    /** The subtitle for this video: the one chosen by hand, else the one with the same ID, else the first. */
+    fun subFor(f: VideoCapture.Found?): List<Pair<String, String>> {
+        manual?.let { m -> return if (m.isEmpty()) emptyList() else listOf(m to want) }
+        val match = shown.firstOrNull { CaptureSave.matchesVideo(it.first, f) } ?: shown.firstOrNull()
+        return match?.let { listOf(it.first to want) } ?: emptyList()
+    }
+
     /** If the language check is still running, wait for it (a few seconds at most). */
-    fun go(action: (List<Pair<String, String>>) -> Unit) {
-        if (!busy) return action(pick())
+    fun go(f: VideoCapture.Found?, action: (List<Pair<String, String>>) -> Unit) {
+        if (!busy) return action(subFor(f))
         waiting = true
         scope.launch {
             val until = System.currentTimeMillis() + 10_000
             while (checking.isNotEmpty() && System.currentTimeMillis() < until) kotlinx.coroutines.delay(150)
             waiting = false
-            action(pick())
+            action(subFor(f))
         }
     }
 
@@ -1007,28 +1016,55 @@ internal fun CaptureDialog(
                 LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     if (want != "off" && list.isNotEmpty()) {
                         item {
-                            val chosen = pick().firstOrNull()
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-                                Icon(Icons.Filled.Subtitles, null, tint = if (chosen != null) Neon.Cyan else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {
+                                Icon(Icons.Filled.Subtitles, null, tint = Neon.Cyan)
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     when {
-                                        chosen != null -> stringResource(R.string.capture_sub_comes, CaptureSave.langName(want))
+                                        shown.isNotEmpty() -> stringResource(R.string.capture_subs_lang, CaptureSave.langName(want), shown.size)
                                         busy -> stringResource(R.string.capture_sub_checking)
                                         else -> stringResource(R.string.capture_sub_missing, CaptureSave.langName(want))
                                     },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (chosen != null) Neon.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.titleSmall, color = Neon.Cyan,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (busy || waiting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                             }
-                            HorizontalDivider()
+                        }
+                        val auto = subFor(found.firstOrNull()).firstOrNull()?.first
+                        items(shown, key = { it.first }) { (url, _) ->
+                            val on = url == auto
+                            val match = CaptureSave.matchesVideo(url, found.firstOrNull())
+                            Row(
+                                Modifier.fillMaxWidth().clickable { manual = if (on) "" else url },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.RadioButton(selected = on, onClick = { manual = if (on) "" else url })
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        FileUtils.nameFrom(null, url, null),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    if (match) Text(
+                                        stringResource(R.string.capture_sub_match),
+                                        style = MaterialTheme.typography.labelSmall, color = Neon.Cyan,
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            if (manual == "" && shown.isNotEmpty()) Text(
+                                stringResource(R.string.capture_sub_none_chosen),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            HorizontalDivider(Modifier.padding(top = 4.dp))
                         }
                     }
                     items(found) { f ->
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = !waiting) { go { onPick(f, it) } }.padding(vertical = 10.dp),
+                            Modifier.fillMaxWidth().clickable(enabled = !waiting) { go(f) { onPick(f, it) } }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -1062,7 +1098,7 @@ internal fun CaptureDialog(
                                             VideoCapture.Source.STREAM -> R.string.capture_src_stream
                                             VideoCapture.Source.SITE -> R.string.capture_src_site
                                         }
-                                    ) + if (pick().isNotEmpty()) " • " + stringResource(R.string.capture_plus_sub, CaptureSave.langName(want)) else "",
+                                    ) + if (subFor(f).isNotEmpty()) " • " + stringResource(R.string.capture_plus_sub, CaptureSave.langName(want)) else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1081,7 +1117,7 @@ internal fun CaptureDialog(
         },
         // The subtitle alone (no video).
         confirmButton = {
-            if (pick().isNotEmpty()) TextButton(onClick = { go { onPickSubs(it) } }) {
+            if (subFor(found.firstOrNull()).isNotEmpty()) TextButton(onClick = { go(found.firstOrNull()) { onPickSubs(it) } }) {
                 Text(stringResource(R.string.capture_sub_only))
             }
         },

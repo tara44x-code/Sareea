@@ -903,7 +903,6 @@ private fun SettingsScreen(settings: Settings, onOpenInSdm: (String) -> Unit, on
     var wifi by remember { mutableStateOf(settings.wifiOnly) }
     var torrentWifi by remember { mutableStateOf(settings.torrentWifiOnly) }
     var home by remember { mutableStateOf(settings.homePage) }
-    var subs by remember { mutableStateOf(settings.subtitles) }
     var autoResume by remember { mutableStateOf(settings.autoResume) }
     var trackers by remember { mutableStateOf(settings.extraTrackers) }
     var adBlock by remember { mutableStateOf(settings.adBlock) }
@@ -985,7 +984,6 @@ private fun SettingsScreen(settings: Settings, onOpenInSdm: (String) -> Unit, on
             SwitchRow(stringResource(R.string.set_torrent_wifi), torrentWifi) { torrentWifi = it; settings.torrentWifiOnly = it }
             SwitchRow(stringResource(R.string.set_auto_resume), autoResume) { autoResume = it; settings.autoResume = it }
             SwitchRow(stringResource(R.string.set_trackers), trackers) { trackers = it; settings.extraTrackers = it }
-            SwitchRow(stringResource(R.string.set_subtitles), subs) { subs = it; settings.subtitles = it }
             SwitchRow(stringResource(R.string.set_sort), sort) { sort = it; settings.sortByType = it }
             SwitchRow(stringResource(R.string.set_clipboard), clip) { clip = it; settings.watchClipboard = it }
             HorizontalDivider()
