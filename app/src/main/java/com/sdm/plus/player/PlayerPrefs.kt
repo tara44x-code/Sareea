@@ -61,6 +61,17 @@ class PlayerPrefs(private val ctx: Context) {
         subColor, subBgColor, Color.TRANSPARENT, subEdge, subEdgeColor, typeface(),
     )
 
+    // ---------------------------------------------------------------- music / background
+    /** VizMode.ordinal of the music visualizer. */
+    var vizMode: Int
+        get() = p.getInt("vizMode", 0)
+        set(v) = p.edit().putInt("vizMode", v).apply()
+
+    /** Videos: keep the sound playing when leaving the player (instead of the small window). */
+    var bgVideo: Boolean
+        get() = p.getBoolean("bgVideo", false)
+        set(v) = p.edit().putBoolean("bgVideo", v).apply()
+
     // ---------------------------------------------------------------- display
     /** ResizeChoice.ordinal */
     var resize: Int

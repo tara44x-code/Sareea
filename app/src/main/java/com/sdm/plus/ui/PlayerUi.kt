@@ -49,6 +49,8 @@ import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -155,6 +157,7 @@ fun PlayerScreen(a: PlayerActivity) {
         }
     }
     BackHandler(enabled = a.locked) { showOsd(Icons.Filled.Lock, "") }
+    BackHandler(enabled = !a.locked && panel == Panel.NONE) { a.leave() }
 
     Box(
         Modifier
@@ -163,6 +166,17 @@ fun PlayerScreen(a: PlayerActivity) {
             .onSizeChanged { a.view.post { a.applyResize() } },
     ) {
         AndroidView(factory = { a.view }, modifier = Modifier.fillMaxSize())
+        // Music: coloured layers that move with the sound, and the song's name.
+        if (a.audioOnly && !a.inPip) {
+            MusicVisualizer(a.tap, a.vizMode, a.isPlaying, a.artwork, Modifier.fillMaxSize())
+            Column(
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 24.dp, end = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(a.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (a.artist.isNotBlank()) Text(a.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
 
         if (a.inPip) return@Box
 
@@ -336,8 +350,15 @@ fun PlayerScreen(a: PlayerActivity) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 // Top: back, title, tracks, more
                 Row(Modifier.fillMaxWidth().align(Alignment.TopStart).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { a.finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+                    IconButton(onClick = { a.leave() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                     Text(a.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    if (a.audioOnly) {
+                        val vctx = androidx.compose.ui.platform.LocalContext.current
+                        IconButton(onClick = {
+                            a.cycleViz(); poke()
+                            showOsd(Icons.Filled.GraphicEq, vctx.getString(a.vizMode.label), hideAfter = 1200)
+                        }) { Icon(Icons.Filled.GraphicEq, stringResource(R.string.viz_change), tint = Neon.Cyan) }
+                    }
                     IconButton(onClick = { panel = Panel.AUDIO; poke() }) { Icon(Icons.Filled.Audiotrack, stringResource(R.string.p_audio), tint = Color.White) }
                     IconButton(onClick = { panel = Panel.SUBS; poke() }) { Icon(Icons.Filled.ClosedCaption, stringResource(R.string.p_subs), tint = Color.White) }
                     Box {
@@ -348,6 +369,12 @@ fun PlayerScreen(a: PlayerActivity) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.p_sub_style)) }, leadingIcon = { Icon(Icons.Filled.ClosedCaption, null) }, onClick = { more = false; panel = Panel.STYLE })
                             DropdownMenuItem(text = { Text(stringResource(R.string.p_sleep)) }, leadingIcon = { Icon(Icons.Filled.Bedtime, null) }, onClick = { more = false; panel = Panel.SLEEP })
                             DropdownMenuItem(text = { Text(stringResource(R.string.p_info)) }, leadingIcon = { Icon(Icons.Filled.Info, null) }, onClick = { more = false; panel = Panel.INFO })
+                            if (!a.audioOnly) DropdownMenuItem(
+                                text = { Text(stringResource(R.string.p_bg_video)) },
+                                leadingIcon = { Icon(Icons.Filled.Headphones, null) },
+                                trailingIcon = { androidx.compose.material3.Checkbox(checked = a.bgVideo, onCheckedChange = null) },
+                                onClick = { more = false; a.toggleBgVideo() },
+                            )
                         }
                     }
                 }

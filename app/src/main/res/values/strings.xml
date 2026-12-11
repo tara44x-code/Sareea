@@ -363,4 +363,12 @@
     <string name="capture_subs_lang">%1$s subtitles (%2$d): the marked one comes with the video</string>
     <string name="capture_sub_match">✓ Same ID as the video</string>
     <string name="capture_sub_none_chosen">No subtitle will come with the video.</string>
+    <string name="viz_vinyl">Vinyl</string>
+    <string name="viz_ring">Circle</string>
+    <string name="viz_bars">Bars</string>
+    <string name="viz_waves">Waves</string>
+    <string name="viz_zigzag">Zigzag</string>
+    <string name="viz_pulse">Pulse</string>
+    <string name="viz_change">Change the look</string>
+    <string name="p_bg_video">Sound in background</string>
 </resources>

@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -112,6 +113,28 @@ class PlayerActivity : ComponentActivity() {
     var decoderInfo by mutableStateOf("")
     var orientationLock by mutableIntStateOf(0) // 0 auto, 1 landscape, 2 portrait
 
+    // ------------------------------------------------------------------ music
+    val tap = com.sdm.plus.player.AudioTap()
+    /** The file has sound only (music): the visualizer is shown and it plays in the background. */
+    var audioOnly by mutableStateOf(false)
+    var vizMode by mutableStateOf(VizMode.VINYL)
+    var artwork by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    var artist by mutableStateOf("")
+    var bgVideo by mutableStateOf(false)
+
+    fun cycleViz() {
+        vizMode = VizMode.entries[(vizMode.ordinal + 1) % VizMode.entries.size]
+        prefs.vizMode = vizMode.ordinal
+    }
+
+    fun toggleBgVideo() {
+        bgVideo = !bgVideo
+        prefs.bgVideo = bgVideo
+    }
+
+    /** Leaving the player keeps the sound playing: always for music, for videos when chosen. */
+    private fun playsInBackground() = audioOnly || bgVideo
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = PlayerPrefs(this)
@@ -131,14 +154,28 @@ class PlayerActivity : ComponentActivity() {
 
         // FFmpeg (AC3, DTS, E-AC3, TrueHD … sound) is used when the phone has no decoder for it;
         // if the phone's video decoder fails, the next one is tried instead of stopping.
-        val renderers = DefaultRenderersFactory(this)
+        // The sound also goes to the visualizer (no microphone permission needed).
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink? =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(tap)))
+                    .build()
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         player = ExoPlayer.Builder(this, renderers)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .setHandleAudioBecomingNoisy(true) // headphones out → pause
+            .setWakeMode(C.WAKE_MODE_LOCAL) // keeps playing with the screen off
             .build()
+        vizMode = VizMode.entries.getOrElse(prefs.vizMode) { VizMode.VINYL }
+        bgVideo = prefs.bgVideo
+        // Share the player with Android (notification, lock screen, headphone buttons).
+        com.sdm.plus.service.PlaybackService.current = player
+        runCatching { startService(Intent(this, com.sdm.plus.service.PlaybackService::class.java)) }
         player.setAudioAttributes(
             androidx.media3.common.AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -399,6 +436,11 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onTracksChanged(t: Tracks) {
             tracks = t
+            // Sound only (mp3, m4a, flac …): show the visualizer instead of a black picture.
+            if (!t.isEmpty) {
+                audioOnly = t.groups.none { it.type == C.TRACK_TYPE_VIDEO } && t.groups.any { it.type == C.TRACK_TYPE_AUDIO }
+                tap.enabled = audioOnly
+            }
             // Show the subtitle that was just added.
             pendingSubLabel?.let { label ->
                 for (g in t.groups) {
@@ -412,6 +454,14 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+
+        override fun onMediaMetadataChanged(m: MediaMetadata) {
+            artwork = m.artworkData?.let { d ->
+                runCatching { android.graphics.BitmapFactory.decodeByteArray(d, 0, d.size)?.asImageBitmap() }.getOrNull()
+            }
+            artist = listOfNotNull(m.artist?.toString(), m.albumTitle?.toString()).filter { it.isNotBlank() }.joinToString(" • ")
+            m.title?.toString()?.takeIf { it.isNotBlank() && audioOnly }?.let { title = it }
         }
 
         override fun onPlaybackParametersChanged(p: PlaybackParameters) {
@@ -567,7 +617,7 @@ class PlayerActivity : ComponentActivity() {
             // Android accepts 1:2.39 … 2.39:1.
             b.setAspectRatio(if (r > 2.39f) Rational(239, 100) else if (r < 0.42f) Rational(100, 239) else Rational(videoW, videoH))
         }
-        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(player.isPlaying).setSeamlessResizeEnabled(true)
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(player.isPlaying && !playsInBackground()).setSeamlessResizeEnabled(true)
         return b.build()
     }
 
@@ -581,8 +631,14 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Home button while playing → keep watching in a small window (Android 12+ does this by itself).
-        if (Build.VERSION.SDK_INT < 31 && player.isPlaying) enterPip()
+        // Home button while playing → keep watching in a small window (Android 12+ does this by itself);
+        // music and "sound in background" keep playing with the notification instead.
+        if (Build.VERSION.SDK_INT < 31 && player.isPlaying && !playsInBackground()) enterPip()
+    }
+
+    /** Back while music plays: leave the player but keep the music (it stays in the notification). */
+    fun leave() {
+        if (player.isPlaying && playsInBackground()) moveTaskToBack(true) else finish()
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -623,13 +679,16 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Closing the small window (or leaving without it) stops the sound.
-        player.pause()
+        // Closing the small window (or leaving without it) stops the sound — except music and
+        // "sound in background", which go on with the notification.
+        if (!playsInBackground() || isFinishing) player.pause()
     }
 
     override fun onDestroy() {
         saveCurrentPosition()
         main.removeCallbacksAndMessages(null)
+        if (com.sdm.plus.service.PlaybackService.current === player) com.sdm.plus.service.PlaybackService.current = null
+        runCatching { stopService(Intent(this, com.sdm.plus.service.PlaybackService::class.java)) }
         player.release()
         super.onDestroy()
     }
