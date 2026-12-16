@@ -419,4 +419,7 @@
     <string name="eq_title">Equalizer</string>
     <string name="eq_bass">Bass boost</string>
     <string name="eq_unsupported">This phone does not offer an equalizer</string>
+    <string name="crash_title">SDM+ stopped last time</string>
+    <string name="crash_hint">Tap “Copy and share” and send this text to the developer so the problem can be fixed.</string>
+    <string name="crash_share">Copy and share</string>
 </resources>

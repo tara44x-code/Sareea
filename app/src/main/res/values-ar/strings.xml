@@ -419,4 +419,7 @@
     <string name="eq_title">معادل الصوت</string>
     <string name="eq_bass">تقوية البيس</string>
     <string name="eq_unsupported">هذا التلفون ما بيه معادل صوت</string>
+    <string name="crash_title">SDM+ توقف آخر مرة</string>
+    <string name="crash_hint">دوس «انسخ وشارك» ودز هذا النص للمطوّر حتى تنصلح المشكلة بالضبط.</string>
+    <string name="crash_share">انسخ وشارك</string>
 </resources>

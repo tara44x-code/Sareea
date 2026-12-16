@@ -26,6 +26,7 @@ class App : Application() {
         // in each of them too. Only the app's main process may run downloads, torrents and checks:
         // in the others they used to duplicate downloads, and the update check crashed the page (white page).
         if (Application.getProcessName() != packageName) return
+        com.sdm.plus.extra.CrashReport.install(this)
         TorrentSupport.init(this)
         com.sdm.plus.engine.AdBlocker.init(this)
         com.sdm.plus.engine.FilterEngine.init(this)

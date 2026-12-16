@@ -231,7 +231,10 @@ fun SdmBrowserScreen(
             onLocation = { url -> if (isCurrent(tab)) address = url },
             caughtMsg = caughtMsg,
         )
-        if (open) session.open(GeckoEngine.runtime(context))
+        if (open) {
+            session.open(GeckoEngine.runtime(context))
+            attachPageSafe(tab)
+        }
         if (!url.isNullOrBlank()) session.loadUri(url)
         return tab
     }
@@ -562,10 +565,15 @@ fun SdmBrowserScreen(
                     },
                     update = { layout ->
                         val gv = layout.getChildAt(0) as GeckoView
-                        val s = cur?.session
+                        val t = cur
+                        val s = t?.session
                         if (s != null && gv.session !== s) {
-                            if (gv.session != null) gv.releaseSession()
-                            gv.setSession(s)
+                            runCatching {
+                                if (gv.session != null) gv.releaseSession()
+                                // A tab opened by a page link may not be open yet.
+                                if (!s.isOpen) { s.open(GeckoEngine.runtime(layout.context)); attachPageSafe(t) }
+                                gv.setSession(s)
+                            }
                         }
                         layout.isRefreshing = refreshing
                         layout.isEnabled = appSettings.pullRefresh && !fullscreen
@@ -821,7 +829,11 @@ private fun setupTab(
             Toast.makeText(context, String.format(caughtMsg, name), Toast.LENGTH_SHORT).show()
         }
     }
-    GeckoEngine.attachPage(session) { port -> tab.port = port }
+}
+
+/** The reader-view channel: set once the tab's session is open. */
+private fun attachPageSafe(tab: BrowserTab) {
+    runCatching { GeckoEngine.attachPage(tab.session) { port -> tab.port = port } }
 }
 
 /** All open tabs as cards: tap to open, × to close, new normal / private tab. */

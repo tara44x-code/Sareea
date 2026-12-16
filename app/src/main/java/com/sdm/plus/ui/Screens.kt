@@ -255,6 +255,7 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
     }
     PrepDialogs(flow, engine)
     UpdateHost()
+    com.sdm.plus.extra.CrashReportDialog()
 }
 
 // ============================================================== main list

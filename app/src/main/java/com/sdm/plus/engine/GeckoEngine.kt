@@ -35,7 +35,7 @@ object GeckoEngine {
             .accept({ ext ->
                 ext?.setMessageDelegate(messageDelegate, "sdm")
                 captureExt = ext
-                pendingPages.toList().forEach { (s, cb) -> attachPage(s, cb) }
+                pendingPages.toList().forEach { (s, cb) -> runCatching { if (s.isOpen) attachPage(s, cb) } }
                 pendingPages.clear()
             }, { _ -> })
     }
