@@ -16,7 +16,7 @@ class MusicWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val p = PlaybackService.current
-        push(context, last.first, last.second, p?.isPlaying == true)
+        push(context, last.first, last.second, p?.isPlaying == true, lastCover)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -35,6 +35,7 @@ class MusicWidget : AppWidgetProvider() {
         private const val ACTION_PREV = "com.sdm.plus.MUSIC_PREV"
         const val ACTION_OPEN_MUSIC = "com.sdm.plus.OPEN_MUSIC"
         private var last = "" to ""
+        private var lastCover: android.graphics.Bitmap? = null
 
         private fun openMusic(ctx: Context) {
             ctx.startActivity(Intent(ctx, MainActivity::class.java).setAction(ACTION_OPEN_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -46,8 +47,13 @@ class MusicWidget : AppWidgetProvider() {
         )
 
         /** Shows the song now playing on every music widget. */
-        fun push(ctx: Context, title: String, artist: String, playing: Boolean) {
+        fun push(ctx: Context, title: String, artist: String, playing: Boolean, cover: android.graphics.Bitmap? = lastCover) {
             last = title to artist
+            // Small copy of the cover (big pictures do not fit in a widget update).
+            if (cover !== lastCover) lastCover = cover?.let { b ->
+                val s = 160f / maxOf(b.width, b.height)
+                if (s < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), (b.height * s).toInt().coerceAtLeast(1), true) else b
+            }
             val mgr = AppWidgetManager.getInstance(ctx)
             val ids = runCatching { mgr.getAppWidgetIds(ComponentName(ctx, MusicWidget::class.java)) }.getOrNull() ?: return
             if (ids.isEmpty()) return
@@ -55,11 +61,16 @@ class MusicWidget : AppWidgetProvider() {
                 setTextViewText(R.id.mw_title, title.ifBlank { ctx.getString(R.string.m_title) })
                 setTextViewText(R.id.mw_artist, artist)
                 setTextViewText(R.id.mw_play, if (playing) "❚❚" else "▶")
+                // Moving bars while playing, still bars when paused.
+                setViewVisibility(R.id.mw_eq, if (playing) android.view.View.VISIBLE else android.view.View.GONE)
+                setViewVisibility(R.id.mw_eq_still, if (playing) android.view.View.GONE else android.view.View.VISIBLE)
+                val c = lastCover
+                if (c != null) setImageViewBitmap(R.id.mw_cover, c) else setImageViewResource(R.id.mw_cover, R.drawable.ic_stat_download)
                 setOnClickPendingIntent(R.id.mw_play, pi(ctx, ACTION_TOGGLE, 61))
                 setOnClickPendingIntent(R.id.mw_next, pi(ctx, ACTION_NEXT, 62))
                 setOnClickPendingIntent(R.id.mw_prev, pi(ctx, ACTION_PREV, 63))
                 setOnClickPendingIntent(
-                    R.id.mw_title,
+                    R.id.mw_title_box,
                     PendingIntent.getActivity(
                         ctx, 64, Intent(ctx, MainActivity::class.java).setAction(ACTION_OPEN_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

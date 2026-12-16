@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neon rainbow frame around a dark card -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="sweep" android:startColor="#FF3BD5" android:centerColor="#00E5FF" android:endColor="#FF3BD5" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+    <item android:bottom="2dp" android:left="2dp" android:right="2dp" android:top="2dp">
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="#F21A0F38" android:endColor="#F20A0618" />
+            <corners android:radius="22dp" />
+        </shape>
+    </item>
+</layer-list>

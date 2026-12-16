@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -526,7 +527,7 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
-            if (audioOnly) com.sdm.plus.extra.MusicWidget.push(this@PlayerActivity, title, artist, playing)
+            if (audioOnly) com.sdm.plus.extra.MusicWidget.push(this@PlayerActivity, title, artist, playing, artwork?.asAndroidBitmap())
             if (Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams()) }
         }
 
@@ -590,7 +591,7 @@ class PlayerActivity : ComponentActivity() {
             }
             artist = listOfNotNull(m.artist?.toString(), m.albumTitle?.toString()).filter { it.isNotBlank() }.joinToString(" • ")
             m.title?.toString()?.takeIf { it.isNotBlank() && audioOnly }?.let { title = it }
-            if (audioOnly) com.sdm.plus.extra.MusicWidget.push(this@PlayerActivity, title, artist, player.isPlaying)
+            if (audioOnly) com.sdm.plus.extra.MusicWidget.push(this@PlayerActivity, title, artist, player.isPlaying, artwork?.asAndroidBitmap())
         }
 
         override fun onPlaybackParametersChanged(p: PlaybackParameters) {
