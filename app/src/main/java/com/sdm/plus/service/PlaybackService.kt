@@ -19,8 +19,20 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        ensureSession()
+    }
+
+    /** Each time the player screen starts us: a session for its player, registered with Android. */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureSession()
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun ensureSession() {
         val p = current ?: return
-        session = MediaSession.Builder(this, p)
+        if (session?.player === p) return
+        session?.let { old -> removeSession(old); old.release() }
+        val s = MediaSession.Builder(this, p)
             .setSessionActivity(
                 PendingIntent.getActivity(
                     this, 5101,
@@ -29,6 +41,9 @@ class PlaybackService : MediaSessionService() {
                 )
             )
             .build()
+        session = s
+        // Without this Android is never told about the session: no notification, no lock-screen controls.
+        addSession(s)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
