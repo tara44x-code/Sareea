@@ -149,4 +149,9 @@ class Settings(context: Context) {
     var captureSubLang: String
         get() = p.getString("captureSubLang", "ar").orEmpty()
         set(v) = p.edit().putString("captureSubLang", v).apply()
+
+    /** SDM browser: pull down at the top of a page to reload it. */
+    var pullRefresh: Boolean
+        get() = p.getBoolean("pullRefresh", true)
+        set(v) = p.edit().putBoolean("pullRefresh", v).apply()
 }

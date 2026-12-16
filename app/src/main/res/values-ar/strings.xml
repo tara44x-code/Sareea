@@ -371,4 +371,24 @@
     <string name="viz_pulse">نبض</string>
     <string name="viz_change">غيّر الشكل</string>
     <string name="p_bg_video">الصوت بالخلفية</string>
+    <string name="b_reader_wait">الصفحة بعدها ما جاهزة، جرّب بعد شوية</string>
+    <string name="b_pdf_saved">انحفظت PDF بـ Download/SDM/Documents</string>
+    <string name="b_pdf_failed">ما گدرت أحفظ الصفحة PDF</string>
+    <string name="b_private">تبويب خفي</string>
+    <string name="b_new_tab">تبويب جديد</string>
+    <string name="b_new_private">تبويب خفي جديد</string>
+    <string name="b_find">بحث بالصفحة</string>
+    <string name="b_reader">وضع القراءة</string>
+    <string name="b_translate">ترجم للعربي</string>
+    <string name="b_pdf">احفظ PDF</string>
+    <string name="b_tabs">التبويبات (%1$d)</string>
+    <string name="b_close_all">سد الكل</string>
+    <string name="b_close_tab">سد التبويب</string>
+    <string name="set_pull_refresh">اسحب لتحت حتى تحدّث الصفحة (متصفح SDM)</string>
+    <string name="addon_install">نصّب</string>
+    <string name="addon_installed">انصّب %1$s</string>
+    <string name="addon_settings">الإعدادات</string>
+    <string name="addon_hint_darkreader">وضع ليلي لكل المواقع. تطفيه من هنا وقت ما تريد.</string>
+    <string name="addon_hint_sponsorblock">يتخطى الإعلانات والرعايات داخل فيديوهات يوتيوب. بمفتاحه الخاص، وإطفاؤه ما يأثر على uBlock Origin.</string>
+    <string name="addon_hint_videospeed">أزرار سرعة على أي فيديو بالصفحة (أسرع / أبطأ).</string>
 </resources>

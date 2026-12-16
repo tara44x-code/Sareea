@@ -75,6 +75,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Home button during a full-screen web video in the SDM browser: keep watching in a small window. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (BrowserPip.wanted && packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            runCatching {
+                enterPictureInPictureMode(
+                    android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build()
+                )
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        BrowserPip.active = isInPictureInPictureMode
+    }
+
     override fun onStop() {
         super.onStop()
         com.sdm.plus.extra.AppLock.markLeft()

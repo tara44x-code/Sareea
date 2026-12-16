@@ -32,7 +32,89 @@ object GeckoEngine {
         }
         rt.webExtensionController
             .ensureBuiltIn("resource://android/assets/sdm-ext/", "capture@sdm.plus")
-            .accept({ ext -> ext?.setMessageDelegate(messageDelegate, "sdm") }, { _ -> })
+            .accept({ ext ->
+                ext?.setMessageDelegate(messageDelegate, "sdm")
+                captureExt = ext
+                pendingPages.toList().forEach { (s, cb) -> attachPage(s, cb) }
+                pendingPages.clear()
+            }, { _ -> })
+    }
+
+    @Volatile private var captureExt: WebExtension? = null
+    private val pendingPages = mutableListOf<Pair<org.mozilla.geckoview.GeckoSession, (WebExtension.Port?) -> Unit>>()
+
+    /**
+     * A channel from the app to the page shown in [session] (reader view, etc.).
+     * [onPort] gets the page's port each time a page connects (and null when it goes away).
+     */
+    fun attachPage(session: org.mozilla.geckoview.GeckoSession, onPort: (WebExtension.Port?) -> Unit) {
+        val ext = captureExt ?: run { pendingPages += session to onPort; return }
+        session.webExtensionController.setMessageDelegate(ext, object : WebExtension.MessageDelegate {
+            override fun onConnect(port: WebExtension.Port) {
+                port.setDelegate(object : WebExtension.PortDelegate {
+                    override fun onPortMessage(message: Any, port: WebExtension.Port) {}
+                    override fun onDisconnect(port: WebExtension.Port) { onPort(null) }
+                })
+                onPort(port)
+            }
+        }, "sdm-page")
+    }
+
+    // ------------------------------------------------------------------ add-ons from Mozilla Add-ons
+
+    /** An add-on the user can install, switch on/off and set up (each has its own switch). */
+    data class Addon(val key: String, val slug: String, val defaultId: String, val name: String)
+
+    val ADDONS = listOf(
+        Addon("ubo", "ublock-origin", "uBlock0@raymondhill.net", "uBlock Origin"),
+        Addon("darkreader", "darkreader", "addon@darkreader.org", "Dark Reader"),
+        Addon("sponsorblock", "sponsorblock", "sponsorBlocker@ajay.app", "SponsorBlock"),
+        Addon("videospeed", "videospeed", "{7be2ba16-0f1e-4d93-9ebc-5164397477a9}", "Video Speed Controller"),
+    )
+
+    private fun idOf(ctx: Context, a: Addon): String =
+        ctx.getSharedPreferences("addons", Context.MODE_PRIVATE).getString("id_" + a.key, null) ?: a.defaultId
+
+    private fun find(ctx: Context, a: Addon, list: List<WebExtension>?): WebExtension? {
+        val id = idOf(ctx, a)
+        return list?.firstOrNull { it.id == id }
+            ?: list?.firstOrNull { it.metaData.name?.contains(a.name, ignoreCase = true) == true }
+    }
+
+    fun addonState(ctx: Context, a: Addon, done: (UboState) -> Unit) {
+        runtime(ctx).webExtensionController.list().accept({ list ->
+            val ext = find(ctx, a, list)
+            done(
+                if (ext == null) UboState(false, false, null, null)
+                else UboState(true, ext.metaData.enabled, ext.metaData.version, ext.metaData.optionsPageUrl)
+            )
+        }, { done(UboState(false, false, null, null)) })
+    }
+
+    fun installAddon(ctx: Context, a: Addon, done: (Boolean, String?) -> Unit) {
+        runtime(ctx).webExtensionController.install("https://addons.mozilla.org/firefox/downloads/latest/${a.slug}/latest.xpi")
+            .accept({ ext ->
+                // Remember its real id (used to find it later).
+                ext?.id?.let { ctx.getSharedPreferences("addons", Context.MODE_PRIVATE).edit().putString("id_" + a.key, it).apply() }
+                done(ext != null, null)
+            }, { e -> done(false, e?.message) })
+    }
+
+    fun setAddonEnabled(ctx: Context, a: Addon, on: Boolean, done: (Boolean) -> Unit) {
+        val c = runtime(ctx).webExtensionController
+        c.list().accept({ list ->
+            val ext = find(ctx, a, list) ?: run { done(false); return@accept }
+            val r = if (on) c.enable(ext, WebExtensionController.EnableSource.USER) else c.disable(ext, WebExtensionController.EnableSource.USER)
+            r.accept({ done(true) }, { done(false) })
+        }, { done(false) })
+    }
+
+    fun uninstallAddon(ctx: Context, a: Addon, done: (Boolean) -> Unit) {
+        val c = runtime(ctx).webExtensionController
+        c.list().accept({ list ->
+            val ext = find(ctx, a, list) ?: run { done(true); return@accept }
+            c.uninstall(ext).accept({ done(true) }, { done(false) })
+        }, { done(false) })
     }
 
     @Volatile
@@ -100,6 +182,8 @@ object GeckoEngine {
             val settings = GeckoRuntimeSettings.Builder()
                 .contentBlocking(blocking)
                 .consoleOutput(false)
+                // Pinch-zoom on every site, also those that forbid it.
+                .forceUserScalableEnabled(true)
                 .build()
             val rt = GeckoRuntime.create(ctx.applicationContext, settings)
             runtime = rt

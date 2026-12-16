@@ -26,6 +26,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -996,7 +999,10 @@ private fun SettingsScreen(settings: Settings, onOpenInSdm: (String) -> Unit, on
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             CaptureSubSetting(settings)
-            UBlockSection(onOpenInSdm)
+            // Add-ons of the SDM engine: each with its own switch (uBlock Origin first: the main ad blocker).
+            com.sdm.plus.engine.GeckoEngine.ADDONS.forEach { AddonSection(it, onOpenInSdm) }
+            var pull by remember { mutableStateOf(settings.pullRefresh) }
+            SwitchRow(stringResource(R.string.set_pull_refresh), pull) { pull = it; settings.pullRefresh = it }
             HorizontalDivider()
             Text(
                 stringResource(R.string.webview_blockers),
@@ -1135,20 +1141,29 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 /**
- * uBlock Origin (the real Firefox add-on) for the SDM engine: install from Mozilla Add-ons,
- * switch on/off, open its own settings (filter lists, element picker, per-site rules).
+ * One add-on of the SDM engine (real Firefox add-ons from Mozilla Add-ons):
+ * install, switch on/off with its own switch, open its settings, remove.
  */
 @Composable
-private fun UBlockSection(onOpenInSdm: (String) -> Unit) {
+private fun AddonSection(addon: com.sdm.plus.engine.GeckoEngine.Addon, onOpenInSdm: (String) -> Unit) {
     val context = LocalContext.current
-    var state by remember { mutableStateOf<com.sdm.plus.engine.GeckoEngine.UboState?>(null) }
+    val G = com.sdm.plus.engine.GeckoEngine
+    var state by remember { mutableStateOf<G.UboState?>(null) }
     var busy by remember { mutableStateOf(false) }
     val failMsg = stringResource(R.string.ubo_failed)
-    val doneMsg = stringResource(R.string.ubo_installed)
+    val doneMsg = stringResource(R.string.addon_installed, addon.name)
 
-    fun refresh() = com.sdm.plus.engine.GeckoEngine.uboState(context) { state = it }
+    fun refresh() = G.addonState(context, addon) { state = it }
     LaunchedEffect(Unit) { refresh() }
 
+    val hint = stringResource(
+        when (addon.key) {
+            "ubo" -> R.string.ubo_hint
+            "darkreader" -> R.string.addon_hint_darkreader
+            "sponsorblock" -> R.string.addon_hint_sponsorblock
+            else -> R.string.addon_hint_videospeed
+        }
+    )
     Column(
         Modifier
             .fillMaxWidth()
@@ -1157,10 +1172,19 @@ private fun UBlockSection(onOpenInSdm: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Shield, null, tint = Color(0xFFE53935))
+            Icon(
+                when (addon.key) {
+                    "ubo" -> Icons.Filled.Shield
+                    "darkreader" -> Icons.Filled.DarkMode
+                    "sponsorblock" -> Icons.Filled.FastForward
+                    else -> Icons.Filled.Speed
+                },
+                null,
+                tint = if (addon.key == "ubo") Color(0xFFE53935) else Neon.Cyan,
+            )
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("uBlock Origin", style = MaterialTheme.typography.titleSmall)
+                Text(addon.name, style = MaterialTheme.typography.titleSmall)
                 Text(
                     when {
                         state == null -> stringResource(R.string.ubo_checking)
@@ -1178,35 +1202,31 @@ private fun UBlockSection(onOpenInSdm: (String) -> Unit) {
                     checked = st.enabled,
                     onCheckedChange = { on ->
                         busy = true
-                        com.sdm.plus.engine.GeckoEngine.setUboEnabled(context, on) { busy = false; refresh() }
+                        G.setAddonEnabled(context, addon, on) { busy = false; refresh() }
                     },
                 )
             }
         }
-        Text(
-            stringResource(R.string.ubo_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val st = state
         Row {
             if (st != null && !st.installed) {
                 Button(enabled = !busy, onClick = {
                     busy = true
-                    com.sdm.plus.engine.GeckoEngine.installUbo(context) { ok, _ ->
+                    G.installAddon(context, addon) { ok, _ ->
                         busy = false
                         Toast.makeText(context, if (ok) doneMsg else failMsg, Toast.LENGTH_LONG).show()
                         refresh()
                     }
-                }) { Text(if (busy) stringResource(R.string.ubo_installing) else stringResource(R.string.ubo_install)) }
+                }) { Text(if (busy) stringResource(R.string.ubo_installing) else stringResource(R.string.addon_install)) }
             }
             if (st != null && st.installed) {
                 st.optionsUrl?.let { url ->
-                    TextButton(onClick = { onOpenInSdm(url) }) { Text(stringResource(R.string.ubo_settings)) }
+                    TextButton(onClick = { onOpenInSdm(url) }) { Text(stringResource(R.string.addon_settings)) }
                 }
                 TextButton(enabled = !busy, onClick = {
                     busy = true
-                    com.sdm.plus.engine.GeckoEngine.uninstallUbo(context) { busy = false; refresh() }
+                    G.uninstallAddon(context, addon) { busy = false; refresh() }
                 }) { Text(stringResource(R.string.ubo_remove), color = MaterialTheme.colorScheme.error) }
             }
         }

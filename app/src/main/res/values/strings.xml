@@ -371,4 +371,24 @@
     <string name="viz_pulse">Pulse</string>
     <string name="viz_change">Change the look</string>
     <string name="p_bg_video">Sound in background</string>
+    <string name="b_reader_wait">The page is not ready yet; try again in a moment</string>
+    <string name="b_pdf_saved">Saved as PDF in Download/SDM/Documents</string>
+    <string name="b_pdf_failed">Could not save this page as PDF</string>
+    <string name="b_private">Private tab</string>
+    <string name="b_new_tab">New tab</string>
+    <string name="b_new_private">New private tab</string>
+    <string name="b_find">Find in page</string>
+    <string name="b_reader">Reader view</string>
+    <string name="b_translate">Translate to Arabic</string>
+    <string name="b_pdf">Save as PDF</string>
+    <string name="b_tabs">Tabs (%1$d)</string>
+    <string name="b_close_all">Close all</string>
+    <string name="b_close_tab">Close tab</string>
+    <string name="set_pull_refresh">Pull down to reload (SDM browser)</string>
+    <string name="addon_install">Install</string>
+    <string name="addon_installed">%1$s installed</string>
+    <string name="addon_settings">Settings</string>
+    <string name="addon_hint_darkreader">Dark mode for every site. Switch it off here whenever you want.</string>
+    <string name="addon_hint_sponsorblock">Skips sponsor and ad segments inside YouTube videos. Its own switch: off does not touch uBlock Origin.</string>
+    <string name="addon_hint_videospeed">Speed buttons on any video in the page (faster / slower).</string>
 </resources>
