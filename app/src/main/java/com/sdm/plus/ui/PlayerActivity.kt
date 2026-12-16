@@ -122,6 +122,115 @@ class PlayerActivity : ComponentActivity() {
     var artist by mutableStateOf("")
     var bgVideo by mutableStateOf(false)
 
+    // ------------------------------------------------------------------ equalizer
+    var audioSessionId = 0
+        private set
+    var eq: android.media.audiofx.Equalizer? = null
+        private set
+    var bassBoost: android.media.audiofx.BassBoost? = null
+        private set
+    var eqOn by mutableStateOf(false)
+
+    /** Creates the phone's equalizer for this player and puts back your saved settings. */
+    fun ensureEq() {
+        if (eq == null) eq = runCatching { android.media.audiofx.Equalizer(0, audioSessionId) }.getOrNull()
+        if (bassBoost == null) bassBoost = runCatching { android.media.audiofx.BassBoost(0, audioSessionId) }.getOrNull()
+        val e = eq ?: return
+        runCatching {
+            if (prefs.eqPreset >= 0 && prefs.eqPreset < e.numberOfPresets) e.usePreset(prefs.eqPreset.toShort())
+            else prefs.eqLevels.split(',').mapNotNull { it.toShortOrNull() }.forEachIndexed { i, l -> if (i < e.numberOfBands) e.setBandLevel(i.toShort(), l) }
+            bassBoost?.takeIf { it.strengthSupported }?.setStrength(prefs.bass.toShort())
+        }
+        setEqEnabled(prefs.eqOn)
+    }
+
+    fun setEqEnabled(on: Boolean) {
+        prefs.eqOn = on
+        eqOn = on
+        runCatching { eq?.enabled = on }
+        runCatching { bassBoost?.enabled = on && prefs.bass > 0 }
+    }
+
+    fun saveEqLevels() {
+        val e = eq ?: return
+        prefs.eqPreset = -1
+        prefs.eqLevels = (0 until e.numberOfBands).joinToString(",") { e.getBandLevel(it.toShort()).toString() }
+    }
+
+    // ------------------------------------------------------------------ lyrics
+    var lyrics by mutableStateOf<List<com.sdm.plus.player.Lyrics.Line>?>(null)
+    var showLyrics by mutableStateOf(true)
+    var lyricsSearching by mutableStateOf(false)
+
+    private fun loadLyrics() {
+        lyrics = null
+        val key = player.currentMediaItem?.mediaId ?: return
+        com.sdm.plus.player.Lyrics.saved(this, key)?.let { lyrics = it; return }
+        if (!showLyrics || !audioOnly) return
+        val t = title; val ar = artist.substringBefore(" • "); val dur = (player.duration.takeIf { it > 0 } ?: 0) / 1000
+        lyricsSearching = true
+        Thread {
+            val lrc = runCatching { com.sdm.plus.player.Lyrics.online(t, ar, dur) }.getOrNull()
+            main.post {
+                lyricsSearching = false
+                if (lrc != null && player.currentMediaItem?.mediaId == key) {
+                    com.sdm.plus.player.Lyrics.save(this, key, lrc)
+                    lyrics = com.sdm.plus.player.Lyrics.parse(lrc)
+                }
+            }
+        }.start()
+    }
+
+    fun toggleLyrics() {
+        showLyrics = !showLyrics
+        prefs.showLyrics = showLyrics
+        if (showLyrics && lyrics == null) loadLyrics()
+    }
+
+    /** A .lrc file picked from the phone, for this song (kept for next time). */
+    fun addLyricsFromUri(src: Uri) {
+        val key = player.currentMediaItem?.mediaId ?: return
+        runCatching {
+            val text = com.sdm.plus.player.SubText.decode(contentResolver.openInputStream(src)!!.use { it.readBytes() })
+            val parsed = com.sdm.plus.player.Lyrics.parse(text) ?: error("no times")
+            com.sdm.plus.player.Lyrics.save(this, key, text)
+            lyrics = parsed
+            showLyrics = true; prefs.showLyrics = true
+        }.onFailure { Toast.makeText(this, R.string.lyr_bad_file, Toast.LENGTH_LONG).show() }
+    }
+
+    // ------------------------------------------------------------------ shuffle / repeat / fade
+    var shuffle by mutableStateOf(false)
+    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+    var fade by mutableStateOf(true)
+
+    fun toggleShuffle() { player.shuffleModeEnabled = !player.shuffleModeEnabled }
+    fun cycleRepeat() {
+        player.repeatMode = when (player.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+    }
+    fun toggleFade() { fade = !fade; prefs.fade = fade; if (!fade) player.volume = 1f }
+
+    /** Music: each song fades in, and fades out into the next one. */
+    private val fader = object : Runnable {
+        override fun run() {
+            if (audioOnly && fade && player.isPlaying) {
+                val pos = player.currentPosition
+                val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: 0
+                var v = 1f
+                if (dur > 6000 && player.hasNextMediaItem() && player.repeatMode != Player.REPEAT_MODE_ONE) v = minOf(v, (dur - pos) / 2500f)
+                if (pos < 1500) v = minOf(v, 0.15f + pos / 1500f)
+                player.volume = v.coerceIn(0.05f, 1f)
+            } else if (player.volume != 1f && (!fade || !audioOnly)) player.volume = 1f
+            main.postDelayed(this, 60)
+        }
+    }
+
+    private var speedRestored = false
+
     fun cycleViz() {
         vizMode = VizMode.entries[(vizMode.ordinal + 1) % VizMode.entries.size]
         prefs.vizMode = vizMode.ordinal
@@ -165,12 +274,15 @@ class PlayerActivity : ComponentActivity() {
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+        audioSessionId = audio.generateAudioSessionId()
         player = ExoPlayer.Builder(this, renderers)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .setHandleAudioBecomingNoisy(true) // headphones out → pause
             .setWakeMode(C.WAKE_MODE_LOCAL) // keeps playing with the screen off
             .build()
+        player.setAudioSessionId(audioSessionId)
+        if (prefs.eqOn) ensureEq()
         vizMode = VizMode.entries.getOrElse(prefs.vizMode) { VizMode.VINYL }
         bgVideo = prefs.bgVideo
         // Share the player with Android (notification, lock screen, headphone buttons).
@@ -220,8 +332,11 @@ class PlayerActivity : ComponentActivity() {
         setContent {
             SDMTheme { PlayerScreen(this) }
         }
+        fade = prefs.fade
+        showLyrics = prefs.showLyrics
         load(intent, savedInstanceState?.getLong("pos") ?: -1L)
         startTicker()
+        main.post(fader)
     }
 
     var videoFormat by mutableStateOf("")
@@ -247,6 +362,7 @@ class PlayerActivity : ComponentActivity() {
         val start = if (restorePos >= 0) restorePos else prefs.position(items[index].uri)
         resumedAt = if (restorePos < 0 && start > 0) start else 0
         player.setMediaItems(items.indices.map { build(it) }, index, start.coerceAtLeast(0))
+        player.shuffleModeEnabled = intent.getBooleanExtra(EXTRA_SHUFFLE, false)
         player.prepare()
         player.play()
         refreshMeta()
@@ -405,8 +521,12 @@ class PlayerActivity : ComponentActivity() {
     // ------------------------------------------------------------------ player events
 
     private val listener = object : Player.Listener {
+        override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffle = enabled }
+        override fun onRepeatModeChanged(mode: Int) { repeat = mode }
+
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
+            if (audioOnly) com.sdm.plus.extra.MusicWidget.push(this@PlayerActivity, title, artist, playing)
             if (Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams()) }
         }
 
@@ -432,14 +552,22 @@ class PlayerActivity : ComponentActivity() {
                 zoom = 1f
             }
             refreshMeta()
+            if (audioOnly) loadLyrics()
         }
 
         override fun onTracksChanged(t: Tracks) {
             tracks = t
             // Sound only (mp3, m4a, flac …): show the visualizer instead of a black picture.
             if (!t.isEmpty) {
+                val wasAudio = audioOnly
                 audioOnly = t.groups.none { it.type == C.TRACK_TYPE_VIDEO } && t.groups.any { it.type == C.TRACK_TYPE_AUDIO }
                 tap.enabled = audioOnly
+                if (audioOnly && !speedRestored) {
+                    // Music and podcasts keep the speed you chose last time.
+                    speedRestored = true
+                    if (prefs.audioSpeed != 1f) player.playbackParameters = PlaybackParameters(prefs.audioSpeed)
+                }
+                if (audioOnly && !wasAudio) loadLyrics()
             }
             // Show the subtitle that was just added.
             pendingSubLabel?.let { label ->
@@ -462,6 +590,7 @@ class PlayerActivity : ComponentActivity() {
             }
             artist = listOfNotNull(m.artist?.toString(), m.albumTitle?.toString()).filter { it.isNotBlank() }.joinToString(" • ")
             m.title?.toString()?.takeIf { it.isNotBlank() && audioOnly }?.let { title = it }
+            if (audioOnly) com.sdm.plus.extra.MusicWidget.push(this@PlayerActivity, title, artist, player.isPlaying)
         }
 
         override fun onPlaybackParametersChanged(p: PlaybackParameters) {
@@ -519,6 +648,7 @@ class PlayerActivity : ComponentActivity() {
 
     fun setSpeedTo(s: Float) {
         player.playbackParameters = PlaybackParameters(s)
+        if (audioOnly) prefs.audioSpeed = s
     }
 
     fun setSleep(minutes: Int) {
@@ -689,6 +819,7 @@ class PlayerActivity : ComponentActivity() {
         main.removeCallbacksAndMessages(null)
         if (com.sdm.plus.service.PlaybackService.current === player) com.sdm.plus.service.PlaybackService.current = null
         runCatching { stopService(Intent(this, com.sdm.plus.service.PlaybackService::class.java)) }
+        runCatching { eq?.release(); bassBoost?.release() }
         player.release()
         super.onDestroy()
     }
@@ -698,6 +829,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_GROWING = "growing"
         const val EXTRA_PLAYLIST = "playlist"
         const val EXTRA_INDEX = "index"
+        const val EXTRA_SHUFFLE = "shuffle"
 
         fun canPlay(name: String, category: String? = null): Boolean =
             FileUtils.categoryOf(name) in listOf("Video", "Music") || category in listOf("Video", "Music")
@@ -714,7 +846,7 @@ class PlayerActivity : ComponentActivity() {
         }
 
         /** A list (the folder's videos) starting at [index]; next/previous move through it. */
-        fun openList(ctx: Context, list: List<PlayItem>, index: Int) {
+        fun openList(ctx: Context, list: List<PlayItem>, index: Int, shuffle: Boolean = false) {
             val a = JSONArray()
             for (it in list) {
                 val subs = JSONArray()
@@ -725,6 +857,7 @@ class PlayerActivity : ComponentActivity() {
                 Intent(ctx, PlayerActivity::class.java)
                     .putExtra(EXTRA_PLAYLIST, a.toString())
                     .putExtra(EXTRA_INDEX, index)
+                    .putExtra(EXTRA_SHUFFLE, shuffle)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }

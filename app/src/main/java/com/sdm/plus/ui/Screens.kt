@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.DarkMode
@@ -145,7 +146,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private enum class Screen { MAIN, BROWSER, SDM_BROWSER, SETTINGS }
+private enum class Screen { MAIN, BROWSER, SDM_BROWSER, SETTINGS, MUSIC }
 
 private const val GITHUB_URL = "https://github.com/tara44x-code"
 
@@ -156,6 +157,7 @@ class Incoming {
     val clipboardUrl = mutableStateOf<String?>(null)
     // From the widget / notification / quick tile
     val openBrowser = mutableStateOf(false)
+    val openMusic = mutableStateOf(false)
     val download = mutableStateOf<String?>(null)
 }
 
@@ -177,6 +179,11 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
             addText = text
             incoming.text.value = null
         }
+    }
+    // Music widget: open the music.
+    val wantMusic = incoming.openMusic.value
+    LaunchedEffect(wantMusic) {
+        if (wantMusic) { screen = Screen.MUSIC; incoming.openMusic.value = false }
     }
     // Widget "Browser" button.
     val wantBrowser = incoming.openBrowser.value
@@ -207,6 +214,7 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
     }
 
     when (screen) {
+        Screen.MUSIC -> MusicScreen(onBack = { screen = Screen.MAIN })
         Screen.SETTINGS -> {
             BackHandler { screen = Screen.MAIN }
             SettingsScreen(settings, onOpenInSdm = { url -> browserUrl = url; screen = Screen.SDM_BROWSER }) { screen = Screen.MAIN }
@@ -231,6 +239,7 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
                 screen = if (settings.sdmDefault) Screen.SDM_BROWSER else Screen.BROWSER
             },
             onOpenSettings = { screen = Screen.SETTINGS },
+            onOpenMusic = { screen = Screen.MUSIC },
         )
     }
 
@@ -259,6 +268,7 @@ private fun MainScreen(
     onAdd: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMusic: () -> Unit,
 ) {
     val context = LocalContext.current
     val all by engine.items.collectAsStateWithLifecycle()
@@ -357,6 +367,9 @@ private fun MainScreen(
             ) else TopAppBar(
                 title = { AnimatedLogo(Modifier.height(46.dp).width(86.dp)) },
                 actions = {
+                    IconButton(onClick = onOpenMusic) {
+                        Icon(Icons.Filled.LibraryMusic, contentDescription = stringResource(R.string.m_title))
+                    }
                     IconButton(onClick = onOpenBrowser) {
                         Icon(Icons.Filled.Public, contentDescription = stringResource(R.string.browser))
                     }

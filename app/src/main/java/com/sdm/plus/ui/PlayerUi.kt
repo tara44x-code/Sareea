@@ -49,6 +49,12 @@ import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
@@ -121,7 +127,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class Drag { NONE, SEEK, BRIGHT, VOLUME, PINCH }
-private enum class Panel { NONE, AUDIO, SUBS, SPEED, STYLE, SLEEP, ONLINE, INFO }
+private enum class Panel { NONE, AUDIO, SUBS, SPEED, STYLE, SLEEP, ONLINE, INFO, EQ }
 
 fun fmtTime(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
@@ -131,6 +137,7 @@ fun fmtTime(ms: Long): String {
 @Composable
 fun PlayerScreen(a: PlayerActivity) {
     val scope = rememberCoroutineScope()
+    val pickLyrics = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) a.addLyricsFromUri(uri) }
     var controls by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var panel by remember { mutableStateOf(Panel.NONE) }
@@ -169,6 +176,8 @@ fun PlayerScreen(a: PlayerActivity) {
         // Music: coloured layers that move with the sound, and the song's name.
         if (a.audioOnly && !a.inPip) {
             MusicVisualizer(a.tap, a.vizMode, a.isPlaying, a.artwork, Modifier.fillMaxSize())
+            val lines = a.lyrics
+            if (a.showLyrics && lines != null) LyricsView(lines, a.position, Modifier.align(Alignment.Center).padding(horizontal = 28.dp))
             Column(
                 Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 24.dp, end = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -369,6 +378,16 @@ fun PlayerScreen(a: PlayerActivity) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.p_sub_style)) }, leadingIcon = { Icon(Icons.Filled.ClosedCaption, null) }, onClick = { more = false; panel = Panel.STYLE })
                             DropdownMenuItem(text = { Text(stringResource(R.string.p_sleep)) }, leadingIcon = { Icon(Icons.Filled.Bedtime, null) }, onClick = { more = false; panel = Panel.SLEEP })
                             DropdownMenuItem(text = { Text(stringResource(R.string.p_info)) }, leadingIcon = { Icon(Icons.Filled.Info, null) }, onClick = { more = false; panel = Panel.INFO })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.eq_title)) }, leadingIcon = { Icon(Icons.Filled.Tune, null) }, onClick = { more = false; panel = Panel.EQ })
+                            if (a.audioOnly) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.lyr_file)) }, leadingIcon = { Icon(Icons.Filled.Lyrics, null) }, onClick = { more = false; pickLyrics.launch(arrayOf("*/*")) })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.m_fade)) },
+                                    leadingIcon = { Icon(Icons.Filled.BlurOn, null) },
+                                    trailingIcon = { androidx.compose.material3.Checkbox(checked = a.fade, onCheckedChange = null) },
+                                    onClick = { more = false; a.toggleFade() },
+                                )
+                            }
                             if (!a.audioOnly) DropdownMenuItem(
                                 text = { Text(stringResource(R.string.p_bg_video)) },
                                 leadingIcon = { Icon(Icons.Filled.Headphones, null) },
@@ -413,7 +432,17 @@ fun PlayerScreen(a: PlayerActivity) {
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(a.resize.label), color = Color.White)
                         }
-                        IconButton(onClick = { a.cycleOrientation(); poke() }) { Icon(Icons.Filled.ScreenRotation, null, tint = if (a.orientationLock == 0) Color.White else Neon.Cyan) }
+                        if (a.audioOnly) {
+                            IconButton(onClick = { a.toggleShuffle(); poke() }) { Icon(Icons.Filled.Shuffle, stringResource(R.string.m_shuffle), tint = if (a.shuffle) Neon.Cyan else Color.White) }
+                            IconButton(onClick = { a.cycleRepeat(); poke() }) {
+                                Icon(
+                                    if (a.repeat == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                    stringResource(R.string.m_repeat),
+                                    tint = if (a.repeat != androidx.media3.common.Player.REPEAT_MODE_OFF) Neon.Cyan else Color.White,
+                                )
+                            }
+                            IconButton(onClick = { a.toggleLyrics(); poke() }) { Icon(Icons.Filled.Lyrics, stringResource(R.string.lyr_title), tint = if (a.showLyrics) Neon.Cyan else Color.White) }
+                        } else IconButton(onClick = { a.cycleOrientation(); poke() }) { Icon(Icons.Filled.ScreenRotation, null, tint = if (a.orientationLock == 0) Color.White else Neon.Cyan) }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { panel = Panel.SPEED; poke() }) { Text("${fmtSpeed(a.speed)}×", color = if (a.speed != 1f) Neon.Cyan else Color.White) }
                         if (a.sleepAt != 0L) Icon(Icons.Filled.Bedtime, null, tint = Neon.Cyan, modifier = Modifier.padding(horizontal = 6.dp))
@@ -428,6 +457,7 @@ fun PlayerScreen(a: PlayerActivity) {
     val close = { panel = Panel.NONE; poke() }
     when (panel) {
         Panel.NONE -> {}
+        Panel.EQ -> EqualizerDialog(a, close)
         Panel.AUDIO -> TrackDialog(a, C.TRACK_TYPE_AUDIO, close)
         Panel.SUBS -> SubtitleDialog(a, close, onStyle = { panel = Panel.STYLE }, onOnline = { panel = Panel.ONLINE })
         Panel.SPEED -> SpeedDialog(a, close)
@@ -905,4 +935,97 @@ private fun KeySection(site: String, hint: String, url: String, open: (String) -
         TextButton(onClick = { open(url) }) { Text(stringResource(R.string.p_get_key)) }
     }
     Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+// ================================================================ lyrics
+
+/** The current line big and bright, the lines around it dim; moves with the song. */
+@Composable
+private fun LyricsView(lines: List<com.sdm.plus.player.Lyrics.Line>, positionMs: Long, modifier: Modifier = Modifier) {
+    val idx = lines.indexOfLast { it.timeMs <= positionMs + 250 }.coerceAtLeast(0)
+    Column(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.Black.copy(alpha = 0.35f))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        for (k in idx - 2..idx + 2) {
+            val l = lines.getOrNull(k) ?: continue
+            if (l.text.isBlank() && k != idx) continue
+            val now = k == idx
+            Text(
+                l.text.ifBlank { "♪" },
+                color = if (now) Color.White else Color.White.copy(alpha = 0.45f),
+                fontSize = if (now) 21.sp else 15.sp,
+                fontWeight = if (now) FontWeight.Bold else FontWeight.Normal,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(vertical = 3.dp),
+            )
+        }
+    }
+}
+
+// ================================================================ equalizer
+
+@Composable
+private fun EqualizerDialog(a: PlayerActivity, onClose: () -> Unit) {
+    LaunchedEffect(Unit) { a.ensureEq() }
+    val e = a.eq
+    var levels by remember { mutableStateOf(e?.let { eq -> (0 until eq.numberOfBands).map { eq.getBandLevel(it.toShort()).toFloat() } }.orEmpty()) }
+    var preset by remember { mutableIntStateOf(a.prefs.eqPreset) }
+    var bass by remember { mutableFloatStateOf(a.prefs.bass.toFloat()) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.eq_title), modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = a.eqOn, onCheckedChange = { a.setEqEnabled(it) })
+            }
+        },
+        text = {
+            if (e == null) Text(stringResource(R.string.eq_unsupported))
+            else Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Ready-made sounds from the phone (Normal, Pop, Rock, Jazz …)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (i in 0 until e.numberOfPresets) {
+                        FilterChip(selected = preset == i, onClick = {
+                            runCatching { e.usePreset(i.toShort()) }
+                            preset = i; a.prefs.eqPreset = i
+                            levels = (0 until e.numberOfBands).map { e.getBandLevel(it.toShort()).toFloat() }
+                            if (!a.eqOn) a.setEqEnabled(true)
+                        }, label = { Text(e.getPresetName(i.toShort())) })
+                    }
+                }
+                val range = e.bandLevelRange
+                val lo = range[0].toFloat(); val hi = range[1].toFloat()
+                levels.forEachIndexed { i, v ->
+                    val hz = e.getCenterFreq(i.toShort()) / 1000
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (hz >= 1000) "${hz / 1000}k" else "$hz", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp))
+                        Slider(
+                            value = v, valueRange = lo..hi, modifier = Modifier.weight(1f),
+                            onValueChange = { nv ->
+                                levels = levels.toMutableList().also { it[i] = nv }
+                                runCatching { e.setBandLevel(i.toShort(), nv.toInt().toShort()) }
+                                preset = -1
+                                if (!a.eqOn) a.setEqEnabled(true)
+                            },
+                            onValueChangeFinished = { a.saveEqLevels() },
+                        )
+                        Text("%+d".format((v / 100).roundToInt()), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(30.dp))
+                    }
+                }
+                val b = a.bassBoost
+                if (b != null && b.strengthSupported) {
+                    Text(stringResource(R.string.eq_bass), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    Slider(value = bass, valueRange = 0f..1000f, onValueChange = { nv ->
+                        bass = nv
+                        runCatching { b.setStrength(nv.toInt().toShort()); b.enabled = a.eqOn && nv > 0 }
+                    }, onValueChangeFinished = { a.prefs.bass = bass.toInt() })
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.ok)) } },
+    )
 }

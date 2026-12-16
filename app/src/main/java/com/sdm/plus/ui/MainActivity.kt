@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         when (intent.action) {
             com.sdm.plus.extra.QuickAdd.ACTION_BROWSER -> incoming.openBrowser.value = true
+            com.sdm.plus.extra.MusicWidget.ACTION_OPEN_MUSIC -> incoming.openMusic.value = true
             // "Update" on the update notification: download and install now.
             com.sdm.plus.service.UpdateCheck.ACTION_UPDATE -> {
                 com.sdm.plus.service.UpdateCheck.cancelNotification(this)

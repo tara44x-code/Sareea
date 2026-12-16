@@ -72,6 +72,33 @@ class PlayerPrefs(private val ctx: Context) {
         get() = p.getBoolean("bgVideo", false)
         set(v) = p.edit().putBoolean("bgVideo", v).apply()
 
+    /** Equalizer: on/off, band levels (millibels, comma separated), bass boost 0..1000. */
+    var eqOn: Boolean
+        get() = p.getBoolean("eqOn", false)
+        set(v) = p.edit().putBoolean("eqOn", v).apply()
+    var eqLevels: String
+        get() = p.getString("eqLevels", "").orEmpty()
+        set(v) = p.edit().putString("eqLevels", v).apply()
+    var eqPreset: Int
+        get() = p.getInt("eqPreset", -1)
+        set(v) = p.edit().putInt("eqPreset", v).apply()
+    var bass: Int
+        get() = p.getInt("bass", 0)
+        set(v) = p.edit().putInt("bass", v).apply()
+
+    /** Lyrics shown over the visualizer; songs fade into each other. */
+    var showLyrics: Boolean
+        get() = p.getBoolean("showLyrics", true)
+        set(v) = p.edit().putBoolean("showLyrics", v).apply()
+    var fade: Boolean
+        get() = p.getBoolean("fade", true)
+        set(v) = p.edit().putBoolean("fade", v).apply()
+
+    /** Speed for music and podcasts (videos start at 1×). */
+    var audioSpeed: Float
+        get() = p.getFloat("audioSpeed", 1f)
+        set(v) = p.edit().putFloat("audioSpeed", v).apply()
+
     // ---------------------------------------------------------------- display
     /** ResizeChoice.ordinal */
     var resize: Int
