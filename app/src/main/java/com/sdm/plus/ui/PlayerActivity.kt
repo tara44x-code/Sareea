@@ -51,6 +51,7 @@ import com.sdm.plus.R
 import com.sdm.plus.engine.FileUtils
 import com.sdm.plus.engine.Subtitles
 import com.sdm.plus.player.PlayerPrefs
+import com.sdm.plus.service.PlayerHolder
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -115,7 +116,7 @@ class PlayerActivity : ComponentActivity() {
     var orientationLock by mutableIntStateOf(0) // 0 auto, 1 landscape, 2 portrait
 
     // ------------------------------------------------------------------ music
-    val tap = com.sdm.plus.player.AudioTap()
+    val tap get() = PlayerHolder.tap
     /** The file has sound only (music): the visualizer is shown and it plays in the background. */
     var audioOnly by mutableStateOf(false)
     var vizMode by mutableStateOf(VizMode.VINYL)
@@ -124,12 +125,13 @@ class PlayerActivity : ComponentActivity() {
     var bgVideo by mutableStateOf(false)
 
     // ------------------------------------------------------------------ equalizer
-    var audioSessionId = 0
-        private set
-    var eq: android.media.audiofx.Equalizer? = null
-        private set
-    var bassBoost: android.media.audiofx.BassBoost? = null
-        private set
+    val audioSessionId get() = PlayerHolder.audioSessionId
+    var eq: android.media.audiofx.Equalizer?
+        get() = PlayerHolder.eq
+        private set(v) { PlayerHolder.eq = v }
+    var bassBoost: android.media.audiofx.BassBoost?
+        get() = PlayerHolder.bassBoost
+        private set(v) { PlayerHolder.bassBoost = v }
     var eqOn by mutableStateOf(false)
 
     /** Creates the phone's equalizer for this player and puts back your saved settings. */
@@ -262,32 +264,13 @@ class PlayerActivity : ComponentActivity() {
 
         resize = ResizeChoice.entries.getOrElse(prefs.resize) { ResizeChoice.AUTO }
 
-        // FFmpeg (AC3, DTS, E-AC3, TrueHD … sound) is used when the phone has no decoder for it;
-        // if the phone's video decoder fails, the next one is tried instead of stopping.
-        // The sound also goes to the visualizer (no microphone permission needed).
-        val renderers = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink? =
-                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(tap)))
-                    .build()
-        }
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .setEnableDecoderFallback(true)
-        audioSessionId = audio.generateAudioSessionId()
-        player = ExoPlayer.Builder(this, renderers)
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
-            .setHandleAudioBecomingNoisy(true) // headphones out → pause
-            .setWakeMode(C.WAKE_MODE_LOCAL) // keeps playing with the screen off
-            .build()
-        player.setAudioSessionId(audioSessionId)
+        // The app's one player (lives in the background service, so music outlives this screen).
+        PlayerHolder.screenOpen = true
+        player = PlayerHolder.get(this)
         if (prefs.eqOn) ensureEq()
         vizMode = VizMode.entries.getOrElse(prefs.vizMode) { VizMode.VINYL }
         bgVideo = prefs.bgVideo
         // Share the player with Android (notification, lock screen, headphone buttons).
-        com.sdm.plus.service.PlaybackService.current = player
         runCatching { startService(Intent(this, com.sdm.plus.service.PlaybackService::class.java)) }
         player.setAudioAttributes(
             androidx.media3.common.AudioAttributes.Builder()
@@ -310,7 +293,7 @@ class PlayerActivity : ComponentActivity() {
         applyResize()
 
         player.addListener(listener)
-        player.addAnalyticsListener(object : AnalyticsListener {
+        analytics = object : AnalyticsListener {
             override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                 decoderInfo = decoderName
             }
@@ -328,7 +311,8 @@ class PlayerActivity : ComponentActivity() {
             override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                 audioDecoder = decoderName
             }
-        })
+        }
+        player.addAnalyticsListener(analytics!!)
 
         setContent {
             SDMTheme { PlayerScreen(this) }
@@ -339,6 +323,8 @@ class PlayerActivity : ComponentActivity() {
         startTicker()
         main.post(fader)
     }
+
+    private var analytics: AnalyticsListener? = null
 
     var videoFormat by mutableStateOf("")
     var audioFormat by mutableStateOf("")
@@ -354,10 +340,24 @@ class PlayerActivity : ComponentActivity() {
     // ------------------------------------------------------------------ loading
 
     private fun load(intent: Intent, restorePos: Long) {
-        items = parseItems(intent)
+        val asked = parseItems(intent)
+        if (asked.isEmpty()) {
+            // Opened from the notification or the widget: show what is playing now.
+            if (player.mediaItemCount > 0 && PlayerHolder.items.isNotEmpty()) {
+                items = PlayerHolder.items
+                isPlaying = player.isPlaying
+                tracks = player.currentTracks
+                listener.onTracksChanged(player.currentTracks)
+                listener.onMediaMetadataChanged(player.mediaMetadata)
+                refreshMeta()
+                return
+            }
+            return finish()
+        }
+        items = asked
+        PlayerHolder.items = items
         addedSubs.clear()
         subDelayMs = 0
-        if (items.isEmpty()) return finish()
         growing = intent.getBooleanExtra(EXTRA_GROWING, false)
         val index = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, items.lastIndex)
         val start = if (restorePos >= 0) restorePos else prefs.position(items[index].uri)
@@ -806,6 +806,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         saveCurrentPosition()
+        if (audioOnly) PlayerHolder.saveQueue(this)
     }
 
     override fun onStop() {
@@ -818,10 +819,19 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         saveCurrentPosition()
         main.removeCallbacksAndMessages(null)
-        if (com.sdm.plus.service.PlaybackService.current === player) com.sdm.plus.service.PlaybackService.current = null
-        runCatching { stopService(Intent(this, com.sdm.plus.service.PlaybackService::class.java)) }
-        runCatching { eq?.release(); bassBoost?.release() }
-        player.release()
+        player.removeListener(listener)
+        analytics?.let { player.removeAnalyticsListener(it) }
+        view.player = null
+        PlayerHolder.screenOpen = false
+        // Music (or "sound in background") that is playing goes on in the background service;
+        // anything else stops here.
+        if (player.isPlaying && playsInBackground()) {
+            PlayerHolder.saveQueue(this)
+            player.volume = 1f
+        } else {
+            runCatching { stopService(Intent(this, com.sdm.plus.service.PlaybackService::class.java)) }
+            PlayerHolder.release()
+        }
         super.onDestroy()
     }
 

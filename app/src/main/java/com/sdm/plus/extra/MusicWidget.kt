@@ -16,6 +16,10 @@ class MusicWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val p = PlaybackService.current
+        // Nothing playing: show the last song played (the play button continues it).
+        if (last.first.isBlank()) com.sdm.plus.service.PlayerHolder.loadQueue(context)?.let { q ->
+            last = (q.first.getOrNull(q.second.first)?.title ?: "") to ""
+        }
         push(context, last.first, last.second, p?.isPlaying == true, lastCover)
     }
 
@@ -66,9 +70,10 @@ class MusicWidget : AppWidgetProvider() {
                 setViewVisibility(R.id.mw_eq_still, if (playing) android.view.View.GONE else android.view.View.VISIBLE)
                 val c = lastCover
                 if (c != null) setImageViewBitmap(R.id.mw_cover, c) else setImageViewResource(R.id.mw_cover, R.drawable.ic_stat_download)
-                setOnClickPendingIntent(R.id.mw_play, pi(ctx, ACTION_TOGGLE, 61))
-                setOnClickPendingIntent(R.id.mw_next, pi(ctx, ACTION_NEXT, 62))
-                setOnClickPendingIntent(R.id.mw_prev, pi(ctx, ACTION_PREV, 63))
+                // Straight to the background player: works even with the app closed.
+                setOnClickPendingIntent(R.id.mw_play, PlaybackService.widgetIntent(ctx, PlaybackService.ACTION_TOGGLE, 61))
+                setOnClickPendingIntent(R.id.mw_next, PlaybackService.widgetIntent(ctx, PlaybackService.ACTION_NEXT, 62))
+                setOnClickPendingIntent(R.id.mw_prev, PlaybackService.widgetIntent(ctx, PlaybackService.ACTION_PREV, 63))
                 setOnClickPendingIntent(
                     R.id.mw_title_box,
                     PendingIntent.getActivity(

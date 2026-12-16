@@ -1,35 +1,55 @@
 package com.sdm.plus.service
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.sdm.plus.R
+import com.sdm.plus.player.MusicLibrary
+import com.sdm.plus.ui.PlayItem
 import com.sdm.plus.ui.PlayerActivity
 
 /**
- * Keeps the SDM player sounding in the background (music, or a video's sound when chosen):
- * a media notification with play/pause/next/previous, lock-screen and headphone buttons.
- * The player itself belongs to [PlayerActivity]; this service only shares it with Android.
+ * Plays SDM music in the background: the player lives here, so it keeps playing after the player
+ * screen or the app is closed. Media notification, lock screen, headphone buttons and the music widget
+ * control it. The widget can also start it with no app open (last list, else all music shuffled).
  */
 @UnstableApi
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private val main = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
         ensureSession()
     }
 
-    /** Each time the player screen starts us: a session for its player, registered with Android. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        if (action in WIDGET_ACTIONS) {
+            // Started from the widget: Android wants a notification right away; the music one replaces it.
+            holdForeground()
+            handleWidget(action!!)
+        }
         ensureSession()
         return super.onStartCommand(intent, flags, startId)
     }
 
     private fun ensureSession() {
-        val p = current ?: return
+        val p = PlayerHolder.player ?: return
         if (session?.player === p) return
         session?.let { old -> removeSession(old); old.release() }
         val s = MediaSession.Builder(this, p)
@@ -46,22 +66,104 @@ class PlaybackService : MediaSessionService() {
         addSession(s)
     }
 
+    private fun handleWidget(action: String) {
+        val p = PlayerHolder.player
+        if (p != null && p.mediaItemCount > 0) {
+            when (action) {
+                ACTION_TOGGLE -> if (p.isPlaying) p.pause() else p.play()
+                ACTION_NEXT -> p.seekToNextMediaItem()
+                ACTION_PREV -> p.seekToPreviousMediaItem()
+            }
+            releaseHoldSoon()
+            return
+        }
+        // Nothing loaded (app closed): the last music list, else everything shuffled.
+        Thread {
+            val last = PlayerHolder.loadQueue(this)
+            val list: List<PlayItem>; val index: Int; val pos: Long; val shuffle: Boolean
+            if (last != null) {
+                list = last.first; index = last.second.first; pos = last.second.second; shuffle = last.third
+            } else {
+                list = runCatching { MusicLibrary.songs(this) }.getOrDefault(emptyList()).map { PlayItem(it.uri, it.title, emptyList()) }
+                index = if (list.isEmpty()) 0 else list.indices.random(); pos = 0; shuffle = true
+            }
+            main.post {
+                if (list.isEmpty()) { releaseHoldSoon(); stopSelf(); return@post }
+                val pl = PlayerHolder.get(this)
+                PlayerHolder.items = list
+                pl.setMediaItems(
+                    list.map { MediaItem.Builder().setUri(it.uri).setMediaId(it.uri).setMediaMetadata(MediaMetadata.Builder().setTitle(it.title).build()).build() },
+                    index.coerceIn(0, list.lastIndex), pos,
+                )
+                pl.shuffleModeEnabled = shuffle
+                pl.prepare()
+                pl.play()
+                ensureSession()
+                releaseHoldSoon()
+            }
+        }.start()
+    }
+
+    // ------------------------------------------------------------------ the short "starting…" notification
+
+    private fun holdForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(HOLD_CH, getString(R.string.m_title), NotificationManager.IMPORTANCE_LOW))
+        val n: Notification = NotificationCompat.Builder(this, HOLD_CH)
+            .setSmallIcon(R.drawable.ic_stat_download)
+            .setContentTitle(getString(R.string.m_title))
+            .setSilent(true)
+            .build()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(HOLD_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            else startForeground(HOLD_ID, n)
+        }
+    }
+
+    private fun releaseHoldSoon() {
+        main.postDelayed({
+            // The music notification has taken over (or nothing plays): remove the placeholder.
+            if (PlayerHolder.player?.isPlaying != true) runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            getSystemService(NotificationManager::class.java).cancel(HOLD_ID)
+        }, 2500)
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Swiped away while paused: stop completely.
-        val p = session?.player
-        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
+        // App swiped away: music that plays goes on; paused → stop completely.
+        val p = PlayerHolder.player
+        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) {
+            PlayerHolder.saveQueue(this)
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
-        session?.release()
+        PlayerHolder.saveQueue(this)
+        session?.let { removeSession(it); it.release() }
         session = null
+        // The player screen keeps its player if it is still open.
+        if (!PlayerHolder.screenOpen) PlayerHolder.release()
+        main.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
     companion object {
-        /** The player of the open SDM player screen. */
+        /** The SDM player (same as PlayerHolder.player), for the widget and others. */
         @Volatile var current: Player? = null
+
+        const val ACTION_TOGGLE = "com.sdm.plus.SVC_TOGGLE"
+        const val ACTION_NEXT = "com.sdm.plus.SVC_NEXT"
+        const val ACTION_PREV = "com.sdm.plus.SVC_PREV"
+        private val WIDGET_ACTIONS = setOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREV)
+        private const val HOLD_CH = "music_start"
+        private const val HOLD_ID = 4711
+
+        /** For the widget's buttons: works with or without the app open. */
+        fun widgetIntent(ctx: Context, action: String, code: Int): PendingIntent = PendingIntent.getForegroundService(
+            ctx, code, Intent(ctx, PlaybackService::class.java).setAction(action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 }
