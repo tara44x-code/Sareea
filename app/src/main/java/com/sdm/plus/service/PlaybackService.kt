@@ -48,8 +48,24 @@ class PlaybackService : MediaSessionService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    private var widgetPlayer: Player? = null
+    private val widgetListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (PlayerHolder.screenOpen) return // the screen updates the widget itself (with the cover)
+            if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                val m = player.mediaMetadata
+                val cover = m.artworkData?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
+                val title = m.title?.toString()?.takeIf { it.isNotBlank() }
+                    ?: PlayerHolder.items.getOrNull(player.currentMediaItemIndex)?.title ?: ""
+                com.sdm.plus.extra.MusicWidget.push(this@PlaybackService, title, m.artist?.toString() ?: "", player.isPlaying, cover)
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) PlayerHolder.saveQueue(this@PlaybackService)
+            }
+        }
+    }
+
     private fun ensureSession() {
         val p = PlayerHolder.player ?: return
+        if (widgetPlayer !== p) { widgetPlayer?.removeListener(widgetListener); p.addListener(widgetListener); widgetPlayer = p }
         if (session?.player === p) return
         session?.let { old -> removeSession(old); old.release() }
         val s = MediaSession.Builder(this, p)
@@ -122,10 +138,13 @@ class PlaybackService : MediaSessionService() {
 
     private fun releaseHoldSoon() {
         main.postDelayed({
-            // The music notification has taken over (or nothing plays): remove the placeholder.
-            if (PlayerHolder.player?.isPlaying != true) runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            val playing = PlayerHolder.player?.isPlaying == true
+            val s = session
+            // Playing: the music notification takes the front place; else nothing needs to stay in front.
+            if (playing && s != null) runCatching { onUpdateNotification(s, true) }
+            else runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
             getSystemService(NotificationManager::class.java).cancel(HOLD_ID)
-        }, 2500)
+        }, 1500)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -143,6 +162,12 @@ class PlaybackService : MediaSessionService() {
         PlayerHolder.saveQueue(this)
         session?.let { removeSession(it); it.release() }
         session = null
+        widgetPlayer?.removeListener(widgetListener); widgetPlayer = null
+        // The widget keeps showing the last song (its play button continues it), now paused.
+        PlayerHolder.player?.let { pl ->
+            com.sdm.plus.extra.MusicWidget.push(this, pl.mediaMetadata.title?.toString()
+                ?: PlayerHolder.items.getOrNull(pl.currentMediaItemIndex)?.title ?: "", pl.mediaMetadata.artist?.toString() ?: "", false)
+        }
         // The player screen keeps its player if it is still open.
         if (!PlayerHolder.screenOpen) PlayerHolder.release()
         main.removeCallbacksAndMessages(null)
