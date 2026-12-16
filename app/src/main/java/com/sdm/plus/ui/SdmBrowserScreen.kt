@@ -564,7 +564,9 @@ fun SdmBrowserScreen(
                         }
                     },
                     update = { layout ->
-                        val gv = layout.getChildAt(0) as GeckoView
+                        // Find the page view among the layout's children (the pull-to-refresh circle is one of them too).
+                        val gv = (0 until layout.childCount).map { layout.getChildAt(it) }.filterIsInstance<GeckoView>().firstOrNull()
+                            ?: return@AndroidView
                         val t = cur
                         val s = t?.session
                         if (s != null && gv.session !== s) {
