@@ -1148,7 +1148,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 private fun AddonSection(addon: com.sdm.plus.engine.GeckoEngine.Addon, onOpenInSdm: (String) -> Unit) {
     val context = LocalContext.current
     val G = com.sdm.plus.engine.GeckoEngine
-    var state by remember { mutableStateOf<G.UboState?>(null) }
+    var state by remember { mutableStateOf<com.sdm.plus.engine.GeckoEngine.UboState?>(null) }
     var busy by remember { mutableStateOf(false) }
     val failMsg = stringResource(R.string.ubo_failed)
     val doneMsg = stringResource(R.string.addon_installed, addon.name)
