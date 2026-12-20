@@ -38,6 +38,14 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android brought the service back by itself (after it closed the app, e.g. when a permission
+        // was changed): with nothing to play, leave quietly; never stay waiting for a notification.
+        if (intent == null && PlayerHolder.player == null) {
+            holdForeground()
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val action = intent?.action
         // Anything sent to the service (widget, notification buttons, headphones) may have been sent as a
         // "foreground" start: Android then wants a notification within seconds, else it closes the app.
@@ -63,7 +71,9 @@ class PlaybackService : MediaSessionService() {
             releaseHoldSoon()
         }
         ensureSession()
-        return super.onStartCommand(intent, flags, startId)
+        val r = super.onStartCommand(intent, flags, startId)
+        // Not brought back by Android after the app is closed while nothing plays.
+        return if (PlayerHolder.player?.playWhenReady == true) r else START_NOT_STICKY
     }
 
     private var widgetPlayer: Player? = null
