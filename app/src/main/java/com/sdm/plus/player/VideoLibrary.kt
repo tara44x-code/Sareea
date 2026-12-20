@@ -125,7 +125,7 @@ object VideoLibrary {
     // ------------------------------------------------------------------ subtitles next to a video
 
     private val SUB_EXT = setOf("srt", "vtt", "ass", "ssa", "sub")
-    private val EP = Regex("""(?i)(?:s(\d{1,2})[ ._-]*e(\d{1,3})|(\d{1,2})x(\d{2,3})|\b(?:ep?|episode|الحلقة)[ ._-]*(\d{1,3}))""")
+    private val EP = Regex("""(?i)(?:s(\d{1,2})[ ._-]*e(\d{1,3})|\b(\d{1,2})x(\d{2,3})\b|\b(?:ep?|episode|الحلقة)[ ._-]*(\d{1,3}))""")
 
     private fun episode(name: String): Pair<Int, Int>? = EP.find(name)?.groupValues?.let { g ->
         when {
@@ -172,14 +172,15 @@ object VideoLibrary {
         val videosHere = dir.listFiles()?.count { it.isFile && it.extension.lowercase() in setOf("mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "flv", "wmv", "3gp") } ?: 1
 
         var chosen = (exact + withLang + byEpisode + inSubFolderNamed).distinct()
+        var unsure = false
         if (chosen.isEmpty()) chosen = when {
             files.size == 1 -> files
             videosHere <= 1 -> files
             // A series folder whose other subtitles all name an episode: none belongs to this one.
             ep != null && files.all { episode(it.name) != null } -> emptyList()
-            else -> files // not sure: all of them, in the subtitle menu
+            else -> files.also { unsure = true } // not sure: all of them in the menu, none turned on by itself
         }
-        chosen.take(12).mapNotNull { f -> copyUtf8(ctx, f, preferLang) }
+        chosen.take(12).mapNotNull { f -> copyUtf8(ctx, f, preferLang)?.let { if (unsure) it.copy(name = "~ " + it.name) else it } }
             // the preferred language first
             .sortedByDescending { it.lang == preferLang }
     }.getOrDefault(emptyList())

@@ -429,9 +429,11 @@ class PlayerActivity : ComponentActivity() {
         val it = items[i]
         val all = subsOf(i)
         // Shown by itself: your language, else (only subtitles with no language) the first one.
-        val defaultSub = all.firstOrNull { s -> s.lang == prefLang }
-            ?: all.firstOrNull { s -> s.lang == "ar" }
-            ?: all.firstOrNull()?.takeIf { _ -> all.all { s -> s.lang == null } }
+        // ("~ …": found in the folder but maybe not this video's, so only in the menu.)
+        val sure = all.filterNot { s -> s.name.startsWith("~ ") }
+        val defaultSub = sure.firstOrNull { s -> s.lang == prefLang }
+            ?: sure.firstOrNull { s -> s.lang == "ar" }
+            ?: sure.firstOrNull()?.takeIf { _ -> sure.all { s -> s.lang == null } }
         val configs = all.mapNotNull { s ->
             val uri = if (subDelayMs != 0L && i == player.currentMediaItemIndex) shifted(s) ?: return@mapNotNull null else Uri.parse(s.uri)
             MediaItem.SubtitleConfiguration.Builder(uri)
