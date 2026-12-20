@@ -39,10 +39,28 @@ class PlaybackService : MediaSessionService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        // Anything sent to the service (widget, notification buttons, headphones) may have been sent as a
+        // "foreground" start: Android then wants a notification within seconds, else it closes the app.
+        // A short placeholder is shown at once; the music notification replaces it.
+        if (action != null) holdForeground()
         if (action in WIDGET_ACTIONS) {
-            // Started from the widget: Android wants a notification right away; the music one replaces it.
-            holdForeground()
             handleWidget(action!!)
+        } else if (action != null && PlayerHolder.player == null) {
+            // The app was closed (by you or by Android) and play was pressed on the old notification or
+            // the headphones: start the last music list again, instead of closing.
+            val key = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            val wantsPlay = key == null || key.keyCode in setOf(
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK,
+                android.view.KeyEvent.KEYCODE_MEDIA_NEXT, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            )
+            if (key == null || key.action == android.view.KeyEvent.ACTION_DOWN) {
+                if (wantsPlay) handleWidget(ACTION_TOGGLE)
+                else { releaseHoldSoon(); stopSelf() }
+            } else releaseHoldSoon()
+            return START_NOT_STICKY
+        } else if (action != null) {
+            releaseHoldSoon()
         }
         ensureSession()
         return super.onStartCommand(intent, flags, startId)
