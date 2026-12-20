@@ -422,4 +422,18 @@
     <string name="crash_title">SDM+ توقف آخر مرة</string>
     <string name="crash_hint">دوس «انسخ وشارك» ودز هذا النص للمطوّر حتى تنصلح المشكلة بالضبط.</string>
     <string name="crash_share">انسخ وشارك</string>
+    <string name="v_title">الفيديوهات</string>
+    <string name="v_folders">الفولدرات</string>
+    <string name="v_all">الكل</string>
+    <string name="v_continue">كمّل المشاهدة</string>
+    <string name="v_sort">ترتيب</string>
+    <string name="v_sort_name">حسب الاسم</string>
+    <string name="v_sort_date">الأحدث أولاً</string>
+    <string name="v_sort_size">الأكبر حجماً</string>
+    <string name="v_search">دوّر على فيديو</string>
+    <string name="v_need_perm">SDM+ يحتاج إذن حتى يشوف الفيديوهات اللي بتلفونك.</string>
+    <string name="v_empty">ماكو فيديوهات</string>
+    <string name="v_count">%d فيديو</string>
+    <string name="v_subs_access">حتى تنلگط ملفات الترجمة (srt …) من فولدر الفيلم تلقائياً، اسمح بـ«الوصول لكل الملفات».</string>
+    <string name="open_with_label">مشغّل SDM+</string>
 </resources>

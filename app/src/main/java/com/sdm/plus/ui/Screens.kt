@@ -27,6 +27,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.DarkMode
@@ -146,7 +147,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private enum class Screen { MAIN, BROWSER, SDM_BROWSER, SETTINGS, MUSIC }
+private enum class Screen { MAIN, BROWSER, SDM_BROWSER, SETTINGS, MUSIC, VIDEO }
 
 private const val GITHUB_URL = "https://github.com/tara44x-code"
 
@@ -215,6 +216,7 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
 
     when (screen) {
         Screen.MUSIC -> MusicScreen(onBack = { screen = Screen.MAIN })
+        Screen.VIDEO -> VideoScreen(onBack = { screen = Screen.MAIN })
         Screen.SETTINGS -> {
             BackHandler { screen = Screen.MAIN }
             SettingsScreen(settings, onOpenInSdm = { url -> browserUrl = url; screen = Screen.SDM_BROWSER }) { screen = Screen.MAIN }
@@ -240,6 +242,7 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
             },
             onOpenSettings = { screen = Screen.SETTINGS },
             onOpenMusic = { screen = Screen.MUSIC },
+            onOpenVideos = { screen = Screen.VIDEO },
         )
     }
 
@@ -270,6 +273,7 @@ private fun MainScreen(
     onOpenBrowser: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMusic: () -> Unit,
+    onOpenVideos: () -> Unit,
 ) {
     val context = LocalContext.current
     val all by engine.items.collectAsStateWithLifecycle()
@@ -368,6 +372,9 @@ private fun MainScreen(
             ) else TopAppBar(
                 title = { AnimatedLogo(Modifier.height(46.dp).width(86.dp)) },
                 actions = {
+                    IconButton(onClick = onOpenVideos) {
+                        Icon(Icons.Filled.VideoLibrary, contentDescription = stringResource(R.string.v_title))
+                    }
                     IconButton(onClick = onOpenMusic) {
                         Icon(Icons.Filled.LibraryMusic, contentDescription = stringResource(R.string.m_title))
                     }

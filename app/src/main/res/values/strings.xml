@@ -422,4 +422,18 @@
     <string name="crash_title">SDM+ stopped last time</string>
     <string name="crash_hint">Tap “Copy and share” and send this text to the developer so the problem can be fixed.</string>
     <string name="crash_share">Copy and share</string>
+    <string name="v_title">Videos</string>
+    <string name="v_folders">Folders</string>
+    <string name="v_all">All</string>
+    <string name="v_continue">Continue</string>
+    <string name="v_sort">Sort</string>
+    <string name="v_sort_name">By name</string>
+    <string name="v_sort_date">Newest first</string>
+    <string name="v_sort_size">Biggest first</string>
+    <string name="v_search">Search videos</string>
+    <string name="v_need_perm">SDM+ needs permission to see the videos on your phone.</string>
+    <string name="v_empty">No videos</string>
+    <string name="v_count">%d videos</string>
+    <string name="v_subs_access">To pick up subtitle files (.srt …) from the video folders by themselves, allow "All files access".</string>
+    <string name="open_with_label">SDM+ player</string>
 </resources>

@@ -107,10 +107,13 @@ class PlayerPrefs(private val ctx: Context) {
 
     // ---------------------------------------------------------------- resume
     fun position(key: String): Long = p.getLong("pos:$key", 0)
+    /** When it was last watched (for "continue watching"). */
+    fun positionAt(key: String): Long = p.getLong("posAt:$key", 0)
     fun savePosition(key: String, pos: Long, duration: Long) {
         val e = p.edit()
         // Near the start or the end: start from the beginning next time.
-        if (pos < 10_000 || (duration > 0 && pos > duration - 20_000)) e.remove("pos:$key") else e.putLong("pos:$key", pos)
+        if (pos < 10_000 || (duration > 0 && pos > duration - 20_000)) e.remove("pos:$key").remove("posAt:$key")
+        else e.putLong("pos:$key", pos).putLong("posAt:$key", System.currentTimeMillis())
         e.apply()
     }
 

@@ -360,6 +360,8 @@ class PlayerActivity : ComponentActivity() {
         subDelayMs = 0
         growing = intent.getBooleanExtra(EXTRA_GROWING, false)
         val index = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, items.lastIndex)
+        scannedSubs.clear()
+        autoSubs(index, now = true)
         val start = if (restorePos >= 0) restorePos else prefs.position(items[index].uri)
         resumedAt = if (restorePos < 0 && start > 0) start else 0
         player.setMediaItems(items.indices.map { build(it) }, index, start.coerceAtLeast(0))
@@ -389,10 +391,48 @@ class PlayerActivity : ComponentActivity() {
 
     private fun subsOf(i: Int): List<SubSrc> = items[i].subs + addedSubs[i].orEmpty()
 
+    // ------------------------------------------------------------------ subtitles found next to the video
+
+    private val scannedSubs = HashSet<String>()
+    private val prefLang by lazy { com.sdm.plus.data.Settings(this).captureSubLang.takeIf { it == "ar" || it == "en" } ?: "ar" }
+
+    /**
+     * Looks in the video's folder for its subtitle files (same name, Film.ar.srt, same episode, …).
+     * [now]: before the video starts (the first one); otherwise in the background, then shown.
+     */
+    private fun autoSubs(i: Int, now: Boolean) {
+        val item = items.getOrNull(i) ?: return
+        if (item.subs.isNotEmpty() || !scannedSubs.add(item.uri)) return
+        if (item.uri.contains("/audio/") || com.sdm.plus.engine.FileUtils.categoryOf(item.title) == "Music") return
+        val find = {
+            com.sdm.plus.player.VideoLibrary.pathOf(this, Uri.parse(item.uri))
+                ?.let { com.sdm.plus.player.VideoLibrary.findSubs(this, it, prefLang) }.orEmpty()
+        }
+        if (now) {
+            val found = runCatching { find() }.getOrDefault(emptyList())
+            if (found.isNotEmpty()) addedSubs.getOrPut(i) { mutableListOf() }.addAll(found)
+            return
+        }
+        Thread {
+            val found = runCatching { find() }.getOrDefault(emptyList())
+            if (found.isEmpty()) return@Thread
+            main.post {
+                if (isDestroyed || items.getOrNull(i)?.uri != item.uri) return@post
+                addedSubs.getOrPut(i) { mutableListOf() }.addAll(found)
+                if (player.currentMediaItemIndex == i) rebuildCurrent()
+            }
+        }.start()
+    }
+
     /** The video with its subtitle files (shifted when a delay is set). */
     private fun build(i: Int): MediaItem {
         val it = items[i]
-        val configs = subsOf(i).mapNotNull { s ->
+        val all = subsOf(i)
+        // Shown by itself: your language, else (only subtitles with no language) the first one.
+        val defaultSub = all.firstOrNull { s -> s.lang == prefLang }
+            ?: all.firstOrNull { s -> s.lang == "ar" }
+            ?: all.firstOrNull()?.takeIf { _ -> all.all { s -> s.lang == null } }
+        val configs = all.mapNotNull { s ->
             val uri = if (subDelayMs != 0L && i == player.currentMediaItemIndex) shifted(s) ?: return@mapNotNull null else Uri.parse(s.uri)
             MediaItem.SubtitleConfiguration.Builder(uri)
                 .setMimeType(
@@ -405,7 +445,7 @@ class PlayerActivity : ComponentActivity() {
                 )
                 .setLanguage(s.lang)
                 .setLabel(labelFor(s))
-                .setSelectionFlags(if (s.lang == "ar") C.SELECTION_FLAG_DEFAULT else 0)
+                .setSelectionFlags(if (s === defaultSub) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
         }
         return MediaItem.Builder()
@@ -423,7 +463,9 @@ class PlayerActivity : ComponentActivity() {
         "tr" -> "Türkçe"
         null -> s.name
         else -> s.lang!!.uppercase()
-    } + if (s.name.startsWith("online-")) " (OpenSubtitles)" else if (s.name.startsWith("file-")) " ★" else ""
+    } + if (s.name.startsWith("online-")) " (OpenSubtitles)" else if (s.name.startsWith("file-")) " ★"
+        // Found in the video's folder: its file name too (there may be several Arabic ones).
+        else if (s.uri.contains("/autosubs/") && s.lang != null) " · " + s.name.take(40) else ""
 
     /** Rebuilds the current video's subtitles (after adding one or changing the delay) without losing the place. */
     private fun rebuildCurrent() {
@@ -551,6 +593,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (subDelayMs != 0L) subDelayMs = 0
                 zoom = 1f
+                autoSubs(player.currentMediaItemIndex, now = false)
             }
             refreshMeta()
             if (audioOnly) loadLyrics()
