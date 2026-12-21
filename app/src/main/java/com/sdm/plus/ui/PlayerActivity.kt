@@ -388,7 +388,15 @@ class PlayerActivity : ComponentActivity() {
             }.getOrDefault(emptyList())
         }
         val uri = intent.data ?: return emptyList()
-        return listOf(PlayItem(uri.toString(), intent.getStringExtra(EXTRA_TITLE).orEmpty(), emptyList()))
+        // A stream link from another app ("Open with") may say it is HLS / DASH only by its type.
+        val mime = intent.type?.lowercase()?.let { t ->
+            when {
+                "mpegurl" in t -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
+                "dash+xml" in t -> androidx.media3.common.MimeTypes.APPLICATION_MPD
+                else -> null
+            }
+        }
+        return listOf(PlayItem(uri.toString(), intent.getStringExtra(EXTRA_TITLE).orEmpty(), emptyList(), mime))
     }
 
     private fun subsOf(i: Int): List<SubSrc> = items[i].subs + addedSubs[i].orEmpty()
