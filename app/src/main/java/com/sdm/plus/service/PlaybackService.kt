@@ -34,23 +34,34 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         ensureSession()
     }
 
+    /** The newest start; stopping with it never drops a start that is still on its way. */
+    private var lastStartId = 0
+
+    /** True while Android shows this service as a foreground (music) service. */
+    private fun inForeground() = foregroundServiceType != 0
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
+        // Any start may have been a "foreground" start (widget, notification buttons, headphones, and
+        // Media3 itself when music begins). Android then wants startForeground() within seconds, else it
+        // closes the app. If the service is not in front right now (e.g. the music was paused meanwhile),
+        // a short placeholder is shown at once; the music notification replaces it or it is removed.
+        val fromScreen = intent?.getBooleanExtra(EXTRA_FROM_SCREEN, false) == true
+        val held = !fromScreen && !inForeground()
+        if (held) holdForeground()
+
         // Android brought the service back by itself (after it closed the app, e.g. when a permission
-        // was changed): with nothing to play, leave quietly; never stay waiting for a notification.
+        // was changed): with nothing to play, leave quietly.
         if (intent == null && PlayerHolder.player == null) {
-            holdForeground()
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            stopSelf()
+            safeStop()
             return START_NOT_STICKY
         }
         val action = intent?.action
-        // Anything sent to the service (widget, notification buttons, headphones) may have been sent as a
-        // "foreground" start: Android then wants a notification within seconds, else it closes the app.
-        // A short placeholder is shown at once; the music notification replaces it.
-        if (action != null) holdForeground()
         if (action in WIDGET_ACTIONS) {
             handleWidget(action!!)
         } else if (action != null && PlayerHolder.player == null) {
@@ -64,10 +75,10 @@ class PlaybackService : MediaSessionService() {
             )
             if (key == null || key.action == android.view.KeyEvent.ACTION_DOWN) {
                 if (wantsPlay) handleWidget(ACTION_TOGGLE)
-                else { releaseHoldSoon(); stopSelf() }
+                else { releaseHoldSoon(); safeStop() }
             } else releaseHoldSoon()
             return START_NOT_STICKY
-        } else if (action != null) {
+        } else if (held) {
             releaseHoldSoon()
         }
         ensureSession()
@@ -132,7 +143,7 @@ class PlaybackService : MediaSessionService() {
                 index = if (list.isEmpty()) 0 else list.indices.random(); pos = 0; shuffle = true
             }
             main.post {
-                if (list.isEmpty()) { releaseHoldSoon(); stopSelf(); return@post }
+                if (list.isEmpty()) { releaseHoldSoon(); safeStop(); return@post }
                 val pl = PlayerHolder.get(this)
                 PlayerHolder.items = list
                 pl.setMediaItems(
@@ -170,7 +181,7 @@ class PlaybackService : MediaSessionService() {
             val s = session
             // Playing: the music notification takes the front place; else nothing needs to stay in front.
             if (playing && s != null) runCatching { onUpdateNotification(s, true) }
-            else runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            else if (foregroundServiceType != 0) runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
             getSystemService(NotificationManager::class.java).cancel(HOLD_ID)
         }, 1500)
     }
@@ -182,8 +193,17 @@ class PlaybackService : MediaSessionService() {
         val p = PlayerHolder.player
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0) {
             PlayerHolder.saveQueue(this)
-            stopSelf()
+            safeStop()
         }
+    }
+
+    /**
+     * Stops only if no other start is on its way (a "foreground" start that finds the service
+     * stopped makes Android close the app), and never while music plays.
+     */
+    private fun safeStop() {
+        if (PlayerHolder.player?.playWhenReady == true) return
+        stopSelf(lastStartId)
     }
 
     override fun onDestroy() {
@@ -199,12 +219,22 @@ class PlaybackService : MediaSessionService() {
         // The player screen keeps its player if it is still open.
         if (!PlayerHolder.screenOpen) PlayerHolder.release()
         main.removeCallbacksAndMessages(null)
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
     companion object {
         /** The SDM player (same as PlayerHolder.player), for the widget and others. */
         @Volatile var current: Player? = null
+        @Volatile private var instance: PlaybackService? = null
+        const val EXTRA_FROM_SCREEN = "fromScreen"
+
+        /** The player screen closed with nothing playing: stop the service safely. */
+        fun stopIfIdle(): Boolean {
+            val svc = instance ?: return false
+            svc.main.post { svc.safeStop() }
+            return true
+        }
 
         const val ACTION_TOGGLE = "com.sdm.plus.SVC_TOGGLE"
         const val ACTION_NEXT = "com.sdm.plus.SVC_NEXT"

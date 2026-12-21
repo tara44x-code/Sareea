@@ -271,7 +271,7 @@ class PlayerActivity : ComponentActivity() {
         vizMode = VizMode.entries.getOrElse(prefs.vizMode) { VizMode.VINYL }
         bgVideo = prefs.bgVideo
         // Share the player with Android (notification, lock screen, headphone buttons).
-        runCatching { startService(Intent(this, com.sdm.plus.service.PlaybackService::class.java)) }
+        runCatching { startService(Intent(this, com.sdm.plus.service.PlaybackService::class.java).putExtra(com.sdm.plus.service.PlaybackService.EXTRA_FROM_SCREEN, true)) }
         player.setAudioAttributes(
             androidx.media3.common.AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -874,8 +874,10 @@ class PlayerActivity : ComponentActivity() {
             PlayerHolder.saveQueue(this)
             player.volume = 1f
         } else {
-            runCatching { stopService(Intent(this, com.sdm.plus.service.PlaybackService::class.java)) }
-            PlayerHolder.release()
+            // (Stopped from inside the service: a start still on its way is never dropped.)
+            player.pause()
+            // No service running (it never started): free the player here.
+            if (!com.sdm.plus.service.PlaybackService.stopIfIdle()) PlayerHolder.release()
         }
         super.onDestroy()
     }
