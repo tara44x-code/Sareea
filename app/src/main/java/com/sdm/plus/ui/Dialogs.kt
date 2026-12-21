@@ -53,7 +53,7 @@ import com.sdm.plus.engine.FileUtils
 import com.sdm.plus.engine.MediaSupport
 
 @Composable
-fun AddDialog(initial: String, onDismiss: () -> Unit, onAdd: (List<String>) -> Unit) {
+fun AddDialog(initial: String, onDismiss: () -> Unit, onPlay: (String) -> Unit = {}, onAdd: (List<String>) -> Unit) {
     val clipboard = LocalClipboardManager.current
     var text by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf(false) }
@@ -87,10 +87,17 @@ fun AddDialog(initial: String, onDismiss: () -> Unit, onAdd: (List<String>) -> U
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val urls = FileUtils.extractUrls(text, lenient = true)
-                if (urls.isEmpty()) error = true else onAdd(urls)
-            }) { Text(stringResource(R.string.download)) }
+            Row {
+                // Watch it now, without downloading (film link, live stream, IPTV list)
+                TextButton(onClick = {
+                    val urls = FileUtils.extractUrls(text, lenient = true)
+                    if (urls.isEmpty()) error = true else onPlay(urls.first())
+                }) { Text(stringResource(R.string.add_play)) }
+                TextButton(onClick = {
+                    val urls = FileUtils.extractUrls(text, lenient = true)
+                    if (urls.isEmpty()) error = true else onAdd(urls)
+                }) { Text(stringResource(R.string.download)) }
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }

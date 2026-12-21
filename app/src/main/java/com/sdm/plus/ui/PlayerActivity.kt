@@ -68,7 +68,7 @@ data class SubSrc(val uri: String, val name: String) {
     val ext: String get() = name.substringAfterLast('.', "").lowercase()
 }
 
-data class PlayItem(val uri: String, val title: String, val subs: List<SubSrc>)
+data class PlayItem(val uri: String, val title: String, val subs: List<SubSrc>, val mime: String? = null)
 
 /**
  * SDM player: swipe for brightness / volume / seeking, double tap ±10 s, pinch to zoom, hold for 2×,
@@ -372,6 +372,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun parseItems(intent: Intent): List<PlayItem> {
+        if (intent.getBooleanExtra(EXTRA_HANDOFF, false)) handoff?.let { handoff = null; return it }
         intent.getStringExtra(EXTRA_PLAYLIST)?.let { raw ->
             return runCatching {
                 val a = JSONArray(raw)
@@ -381,6 +382,7 @@ class PlayerActivity : ComponentActivity() {
                     PlayItem(
                         o.getString("uri"), o.optString("title"),
                         (0 until s.length()).map { j -> s.getJSONObject(j).let { SubSrc(it.getString("uri"), it.getString("name")) } },
+                        o.optString("mime").takeIf { it.isNotEmpty() },
                     )
                 }
             }.getOrDefault(emptyList())
@@ -452,6 +454,7 @@ class PlayerActivity : ComponentActivity() {
         }
         return MediaItem.Builder()
             .setUri(it.uri)
+            .apply { it.mime?.let { m -> setMimeType(m) } }
             .setMediaId(it.uri)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(it.title).build())
             .setSubtitleConfigurations(configs)
@@ -571,6 +574,7 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
+            if (playing) reconnects = 0
             if (audioOnly) com.sdm.plus.extra.MusicWidget.push(this@PlayerActivity, title, artist, playing, artwork?.asAndroidBitmap())
             if (Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams()) }
         }
@@ -653,11 +657,25 @@ class PlayerActivity : ComponentActivity() {
                 val pos = player.currentPosition
                 Toast.makeText(this@PlayerActivity, R.string.player_waiting, Toast.LENGTH_SHORT).show()
                 main.postDelayed({ player.seekTo(pos); player.prepare(); player.play() }, 4000)
+            } else if (isOnline() && reconnects < 6 && error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                // A link / live channel that dropped: connect again (live: back to the live edge).
+                reconnects++
+                Toast.makeText(this@PlayerActivity, R.string.link_reconnecting, Toast.LENGTH_SHORT).show()
+                main.postDelayed({
+                    if (player.isCurrentMediaItemLive || error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player.seekToDefaultPosition()
+                    player.prepare(); player.play()
+                }, 1500L * reconnects)
             } else {
                 Toast.makeText(this@PlayerActivity, getString(R.string.player_error, error.errorCodeName), Toast.LENGTH_LONG).show()
             }
         }
     }
+
+    /** Times the current link was connected again after it dropped (reset when it plays). */
+    private var reconnects = 0
+
+    private fun isOnline(): Boolean = (items.getOrNull(player.currentMediaItemIndex)?.uri ?: "").let { it.startsWith("http://") || it.startsWith("https://") }
 
     private fun refreshMeta() {
         title = items.getOrNull(player.currentMediaItemIndex)?.title.orEmpty()
@@ -838,7 +856,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun saveCurrentPosition() {
-        if (growing) return
+        if (growing || player.isCurrentMediaItemLive) return // live TV has no place to come back to
         val id = player.currentMediaItem?.mediaId ?: return
         prefs.savePosition(id, player.currentPosition, player.duration.takeIf { it != C.TIME_UNSET } ?: 0)
     }
@@ -888,6 +906,8 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_PLAYLIST = "playlist"
         const val EXTRA_INDEX = "index"
         const val EXTRA_SHUFFLE = "shuffle"
+        const val EXTRA_HANDOFF = "handoff"
+        @Volatile private var handoff: List<PlayItem>? = null
 
         fun canPlay(name: String, category: String? = null): Boolean =
             FileUtils.categoryOf(name) in listOf("Video", "Music") || category in listOf("Video", "Music")
@@ -906,14 +926,17 @@ class PlayerActivity : ComponentActivity() {
         /** A list (the folder's videos) starting at [index]; next/previous move through it. */
         fun openList(ctx: Context, list: List<PlayItem>, index: Int, shuffle: Boolean = false) {
             val a = JSONArray()
-            for (it in list) {
+            if (list.size <= 150) for (it in list) {
                 val subs = JSONArray()
                 it.subs.forEach { s -> subs.put(JSONObject().put("uri", s.uri).put("name", s.name)) }
-                a.put(JSONObject().put("uri", it.uri).put("title", it.title).put("subs", subs))
+                a.put(JSONObject().put("uri", it.uri).put("title", it.title).put("subs", subs).put("mime", it.mime ?: ""))
             }
+            // A long list (IPTV channels) does not fit in an Android message: handed over in memory.
+            val big = list.size > 150
+            if (big) handoff = list
             ctx.startActivity(
                 Intent(ctx, PlayerActivity::class.java)
-                    .putExtra(EXTRA_PLAYLIST, a.toString())
+                    .apply { if (big) putExtra(EXTRA_HANDOFF, true) else putExtra(EXTRA_PLAYLIST, a.toString()) }
                     .putExtra(EXTRA_INDEX, index)
                     .putExtra(EXTRA_SHUFFLE, shuffle)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -45,7 +45,26 @@ object PlayerHolder {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         audioSessionId = app.getSystemService(AudioManager::class.java).generateAudioSessionId()
+        // Links: follows redirects (http ↔ https), and sends the User-Agent / Referer a server wants.
+        val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent(com.sdm.plus.player.Streams.DEFAULT_UA)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000)
+        val dataFactory = androidx.media3.datasource.ResolvingDataSource.Factory(
+            androidx.media3.datasource.DefaultDataSource.Factory(app, httpFactory)
+        ) { spec ->
+            val h = if (spec.uri.scheme == "http" || spec.uri.scheme == "https") com.sdm.plus.player.Streams.headersFor(spec.uri) else emptyMap()
+            if (h.isEmpty()) spec else spec.withAdditionalHeaders(h)
+        }
+        // Live TV (MPEG-TS) streams that start between key frames still show a picture.
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            .setTsExtractorFlags(
+                androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
+                    androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
+            )
+        val sources = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataFactory, extractors)
         val p = ExoPlayer.Builder(app, renderers)
+            .setMediaSourceFactory(sources)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .setHandleAudioBecomingNoisy(true) // headphones out → pause

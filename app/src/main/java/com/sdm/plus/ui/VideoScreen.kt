@@ -33,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subtitles
@@ -85,7 +87,7 @@ private enum class VideoSort(val label: Int) { NAME(R.string.v_sort_name), DATE(
 
 /** Videos on the phone: by folder, all of them, and the ones to continue; plays in the SDM player. */
 @Composable
-fun VideoScreen(onBack: () -> Unit) {
+fun VideoScreen(onBack: () -> Unit, onPlayLink: () -> Unit = {}, onOpenIptv: () -> Unit = {}) {
     val ctx = LocalContext.current
     val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED) }
@@ -141,6 +143,8 @@ fun VideoScreen(onBack: () -> Unit) {
                     else Text(folder?.substringAfterLast('/') ?: stringResource(R.string.v_title), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 actions = {
+                    IconButton(onClick = onPlayLink) { Icon(Icons.Filled.Link, stringResource(R.string.link_play_title)) }
+                    IconButton(onClick = onOpenIptv) { Icon(Icons.Filled.LiveTv, stringResource(R.string.iptv_title)) }
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Filled.Search, null) }
                     Box {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.v_sort)) }

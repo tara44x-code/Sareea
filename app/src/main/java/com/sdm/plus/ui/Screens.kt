@@ -147,7 +147,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private enum class Screen { MAIN, BROWSER, SDM_BROWSER, SETTINGS, MUSIC, VIDEO }
+private enum class Screen { MAIN, BROWSER, SDM_BROWSER, SETTINGS, MUSIC, VIDEO, IPTV }
 
 private const val GITHUB_URL = "https://github.com/tara44x-code"
 
@@ -171,6 +171,8 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
     var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
     var browserUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var addText by remember { mutableStateOf<String?>(null) }
+    var playLink by remember { mutableStateOf<String?>(null) }
+    var iptvOpen by remember { mutableStateOf<String?>(null) }
 
     // Shared link / "open with SDM+" → add dialog, pre-filled.
     val text = incoming.text.value
@@ -216,7 +218,12 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
 
     when (screen) {
         Screen.MUSIC -> MusicScreen(onBack = { screen = Screen.MAIN })
-        Screen.VIDEO -> VideoScreen(onBack = { screen = Screen.MAIN })
+        Screen.VIDEO -> VideoScreen(
+            onBack = { screen = Screen.MAIN },
+            onPlayLink = { playLink = "" },
+            onOpenIptv = { iptvOpen = null; screen = Screen.IPTV },
+        )
+        Screen.IPTV -> IptvScreen(iptvOpen, onBack = { screen = Screen.VIDEO })
         Screen.SETTINGS -> {
             BackHandler { screen = Screen.MAIN }
             SettingsScreen(settings, onOpenInSdm = { url -> browserUrl = url; screen = Screen.SDM_BROWSER }) { screen = Screen.MAIN }
@@ -250,11 +257,15 @@ fun AppRoot(engine: DownloadEngine, settings: Settings, incoming: Incoming) {
         AddDialog(
             initial = initial,
             onDismiss = { addText = null },
+            onPlay = { url -> addText = null; playLink = url },
             onAdd = { urls ->
                 addText = null
                 flow.submit(urls)
             },
         )
+    }
+    playLink?.let { initial ->
+        PlayLinkDialog(initial, onDismiss = { playLink = null }) { s -> iptvOpen = s.id; screen = Screen.IPTV }
     }
     PrepDialogs(flow, engine)
     UpdateHost()
