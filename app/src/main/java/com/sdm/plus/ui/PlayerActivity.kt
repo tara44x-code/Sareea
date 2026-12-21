@@ -356,6 +356,8 @@ class PlayerActivity : ComponentActivity() {
         }
         items = asked
         PlayerHolder.items = items
+        iptvMode = intent.getBooleanExtra(EXTRA_LIVE, false)
+        lastChannel = -1
         addedSubs.clear()
         subDelayMs = 0
         growing = intent.getBooleanExtra(EXTRA_GROWING, false)
@@ -689,6 +691,47 @@ class PlayerActivity : ComponentActivity() {
         title = items.getOrNull(player.currentMediaItemIndex)?.title.orEmpty()
         hasNext = player.hasNextMediaItem()
         hasPrev = player.hasPreviousMediaItem()
+        channelIdx = player.currentMediaItemIndex
+        isLive = iptvMode || player.isCurrentMediaItemLive
+    }
+
+    // ------------------------------------------------------------------ live TV (IPTV)
+
+    /** Opened from an IPTV list: swipe sideways changes channel, channel list, last channel, recording. */
+    var iptvMode by mutableStateOf(false)
+    var isLive by mutableStateOf(false)
+    var channelIdx by mutableIntStateOf(0)
+    private var lastChannel = -1
+
+    val channelNames: List<String> get() = items.map { it.title }
+    fun currentUrl(): String = items.getOrNull(player.currentMediaItemIndex)?.uri.orEmpty()
+    fun itemUrl(i: Int): String = items.getOrNull(i)?.uri.orEmpty()
+    fun hasLastChannel() = lastChannel in items.indices && lastChannel != player.currentMediaItemIndex
+
+    fun playChannel(i: Int) {
+        if (i !in items.indices) return
+        val cur = player.currentMediaItemIndex
+        if (i == cur) return
+        lastChannel = cur
+        player.seekToDefaultPosition(i)
+        player.prepare(); player.play()
+    }
+
+    fun channelBy(step: Int) {
+        if (items.size < 2) return
+        playChannel(Math.floorMod(player.currentMediaItemIndex + step, items.size))
+    }
+
+    fun backChannel() { if (hasLastChannel()) playChannel(lastChannel) }
+
+    fun toggleRecord() {
+        val url = currentUrl()
+        if (!url.startsWith("http")) return
+        if (com.sdm.plus.service.RecordService.isRecording(url)) com.sdm.plus.service.RecordService.stopUrl(this, url)
+        else {
+            com.sdm.plus.service.RecordService.start(this, url, title.ifBlank { "Live" })
+            Toast.makeText(this, R.string.rec_started, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun startTicker() {
@@ -915,6 +958,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_INDEX = "index"
         const val EXTRA_SHUFFLE = "shuffle"
         const val EXTRA_HANDOFF = "handoff"
+        const val EXTRA_LIVE = "live"
         @Volatile private var handoff: List<PlayItem>? = null
 
         fun canPlay(name: String, category: String? = null): Boolean =
@@ -932,7 +976,7 @@ class PlayerActivity : ComponentActivity() {
         }
 
         /** A list (the folder's videos) starting at [index]; next/previous move through it. */
-        fun openList(ctx: Context, list: List<PlayItem>, index: Int, shuffle: Boolean = false) {
+        fun openList(ctx: Context, list: List<PlayItem>, index: Int, shuffle: Boolean = false, live: Boolean = false) {
             val a = JSONArray()
             if (list.size <= 150) for (it in list) {
                 val subs = JSONArray()
@@ -947,6 +991,7 @@ class PlayerActivity : ComponentActivity() {
                     .apply { if (big) putExtra(EXTRA_HANDOFF, true) else putExtra(EXTRA_PLAYLIST, a.toString()) }
                     .putExtra(EXTRA_INDEX, index)
                     .putExtra(EXTRA_SHUFFLE, shuffle)
+                    .putExtra(EXTRA_LIVE, live)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }

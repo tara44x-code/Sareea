@@ -134,30 +134,48 @@ object Streams {
     }
 }
 
-/** IPTV: your M3U lists and Xtream Codes accounts, their channels, and your favourite channels. */
+/** IPTV: your M3U lists, Xtream Codes accounts and your own lists, their channels and favourites. */
 object Iptv {
-    data class Source(val id: String, val name: String, val url: String, val ua: String = "")
-    data class Channel(val name: String, val url: String, val logo: String?, val group: String, val ua: String?, val referer: String?)
+    /** [url]: a link; "file:local" a list copied from the phone; "custom:local" a list you made. [epg]: program guide link. */
+    data class Source(val id: String, val name: String, val url: String, val ua: String = "", val epg: String = "") {
+        val isCustom get() = url == CUSTOM
+        val isLocal get() = url == FILE || url == CUSTOM
+    }
+    data class Channel(
+        val name: String, val url: String, val logo: String?, val group: String,
+        val ua: String?, val referer: String?, val tvgId: String? = null,
+    )
+    data class Parsed(val channels: List<Channel>, val epgUrls: List<String>)
+
+    const val FILE = "file:local"
+    const val CUSTOM = "custom:local"
 
     private fun file(ctx: Context) = File(ctx.filesDir, "iptv-lists.json")
     private fun cache(ctx: Context, id: String) = File(File(ctx.filesDir, "iptv").apply { mkdirs() }, "$id.m3u")
 
     fun sources(ctx: Context): List<Source> = runCatching {
         val a = JSONArray(file(ctx).readText())
-        (0 until a.length()).map { a.getJSONObject(it).let { o -> Source(o.getString("id"), o.getString("name"), o.getString("url"), o.optString("ua")) } }
+        (0 until a.length()).map {
+            a.getJSONObject(it).let { o -> Source(o.getString("id"), o.getString("name"), o.getString("url"), o.optString("ua"), o.optString("epg")) }
+        }
     }.getOrDefault(emptyList())
 
+    @Synchronized
     private fun save(ctx: Context, list: List<Source>) {
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("url", it.url).put("ua", it.ua)) }
+        list.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("url", it.url).put("ua", it.ua).put("epg", it.epg)) }
         file(ctx).writeText(a.toString())
     }
 
-    fun add(ctx: Context, name: String, url: String, ua: String = ""): Source {
-        val s = Source(System.currentTimeMillis().toString(36), name.ifBlank { Uri.parse(url).host ?: "IPTV" }, url.trim(), ua.trim())
+    private fun newId() = System.currentTimeMillis().toString(36) + (100..999).random()
+
+    fun add(ctx: Context, name: String, url: String, ua: String = "", epg: String = ""): Source {
+        val s = Source(newId(), name.ifBlank { Uri.parse(url).host ?: "IPTV" }, url.trim(), ua.trim(), epg.trim())
         save(ctx, sources(ctx) + s)
         return s
     }
+
+    fun update(ctx: Context, s: Source) = save(ctx, sources(ctx).map { if (it.id == s.id) s else it })
 
     /** Xtream Codes account → its M3U list link. */
     fun xtreamUrl(server: String, user: String, pass: String): String {
@@ -166,10 +184,27 @@ object Iptv {
         return "$base/get.php?username=${Uri.encode(user.trim())}&password=${Uri.encode(pass.trim())}&type=m3u_plus&output=ts"
     }
 
+    /** Xtream lists have their program guide beside them. */
+    private fun xtreamEpg(url: String): String? {
+        val u = Uri.parse(url)
+        if (u.path?.endsWith("/get.php") != true) return null
+        val user = u.getQueryParameter("username") ?: return null
+        val pass = u.getQueryParameter("password") ?: return null
+        return "${u.scheme}://${u.encodedAuthority}/xmltv.php?username=${Uri.encode(user)}&password=${Uri.encode(pass)}"
+    }
+
     /** A list file picked from the phone: copied in, so it keeps working. */
     fun importFile(ctx: Context, uri: Uri, name: String): Source {
-        val s = Source(System.currentTimeMillis().toString(36), name.ifBlank { "IPTV" }, "file:local")
+        val s = Source(newId(), name.ifBlank { "IPTV" }, FILE)
         ctx.contentResolver.openInputStream(uri)!!.use { i -> cache(ctx, s.id).outputStream().use { i.copyTo(it) } }
+        save(ctx, sources(ctx) + s)
+        return s
+    }
+
+    /** A new, empty list of your own. */
+    fun createCustom(ctx: Context, name: String): Source {
+        val s = Source(newId(), name.ifBlank { "My list" }, CUSTOM)
+        cache(ctx, s.id).writeText("#EXTM3U\n")
         save(ctx, sources(ctx) + s)
         return s
     }
@@ -177,42 +212,62 @@ object Iptv {
     fun remove(ctx: Context, id: String) {
         save(ctx, sources(ctx).filter { it.id != id })
         cache(ctx, id).delete()
+        hiddenPrefs(ctx).edit().remove(id).apply()
+        File(File(ctx.filesDir, "epg"), "$id.json").delete()
     }
 
-    /** Downloads the list again (a file you picked is copied in [importFile]). Off the main thread. */
+    fun rename(ctx: Context, id: String, name: String) =
+        save(ctx, sources(ctx).map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }) else it })
+
+    /** Downloads the list again. Off the main thread. */
     fun refresh(ctx: Context, s: Source) {
-        if (s.url.startsWith("file:")) return // copied in when added
+        if (s.isLocal) return
         val req = Request.Builder().url(s.url).header("User-Agent", s.ua.ifBlank { Streams.DEFAULT_UA }).build()
         Streams.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
             val tmp = File(cache(ctx, s.id).path + ".tmp")
             r.body!!.byteStream().use { i -> tmp.outputStream().use { i.copyTo(it) } }
-            if (!tmp.readText(Charsets.UTF_8).let { it.contains("#EXTINF") }) { tmp.delete(); error("not an M3U list") }
+            if (!tmp.readText(Charsets.UTF_8).contains("#EXTINF")) { tmp.delete(); error("not an M3U list") }
             tmp.renameTo(cache(ctx, s.id))
         }
     }
 
-    /** The list's channels (downloads it the first time). Off the main thread. */
-    fun channels(ctx: Context, s: Source, forceRefresh: Boolean = false): List<Channel> {
+    /** The list's channels without the ones you removed (downloads it the first time). Off the main thread. */
+    fun load(ctx: Context, s: Source, forceRefresh: Boolean = false): Parsed {
         val f = cache(ctx, s.id)
         if (forceRefresh || !f.exists()) refresh(ctx, s)
-        return parse(f.readText(Charsets.UTF_8), s.ua.takeIf { it.isNotBlank() })
+        val p = parse(f.readText(Charsets.UTF_8), s.ua.takeIf { it.isNotBlank() })
+        val hidden = hidden(ctx, s.id)
+        val epg = buildList {
+            s.epg.takeIf { it.isNotBlank() }?.let { add(it) }
+            addAll(p.epgUrls)
+            xtreamEpg(s.url)?.let { add(it) }
+        }.distinct()
+        return Parsed(if (hidden.isEmpty()) p.channels else p.channels.filter { it.url !in hidden }, epg)
     }
+
+    fun channels(ctx: Context, s: Source, forceRefresh: Boolean = false): List<Channel> = load(ctx, s, forceRefresh).channels
 
     private val ATTR = Regex("""([\w-]+)="([^"]*)"""")
 
-    fun parse(text: String, listUa: String?): List<Channel> {
+    fun parse(text: String, listUa: String?): Parsed {
         val out = ArrayList<Channel>()
-        var name: String? = null; var logo: String? = null; var group = ""; var ua: String? = null; var ref: String? = null
+        val epg = ArrayList<String>()
+        var name: String? = null; var logo: String? = null; var group = ""; var ua: String? = null; var ref: String? = null; var id: String? = null
         for (raw in text.lineSequence()) {
-            val line = raw.trim()
+            val line = raw.trim().trimStart('\uFEFF')
             when {
                 line.isEmpty() -> {}
+                line.startsWith("#EXTM3U", true) -> ATTR.findAll(line).forEach { m ->
+                    if (m.groupValues[1].lowercase() in setOf("url-tvg", "x-tvg-url", "tvg-url"))
+                        m.groupValues[2].split(',').map { it.trim() }.filter { it.startsWith("http") }.forEach { epg += it }
+                }
                 line.startsWith("#EXTINF", true) -> {
                     val attrs = ATTR.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
                     logo = attrs["tvg-logo"]?.takeIf { it.startsWith("http") }
                     group = attrs["group-title"].orEmpty()
-                    // the name is after the last comma that is not inside quotes
+                    id = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
+                    // the name is after the comma that follows the attributes
                     val afterAttrs = line.substring(ATTR.findAll(line).lastOrNull()?.range?.last?.plus(1) ?: 0)
                     name = afterAttrs.substringAfter(',', afterAttrs).trim().ifEmpty { attrs["tvg-name"] }
                 }
@@ -230,12 +285,63 @@ object Iptv {
                             if (k == "user-agent") ua = v else if (k == "referer" || k == "referrer") ref = v
                         }
                     }
-                    if (url.contains("://")) out += Channel(name ?: url.substringAfterLast('/'), url, logo, group, ua ?: listUa, ref)
-                    name = null; logo = null; group = ""; ua = null; ref = null
+                    if (url.contains("://")) out += Channel(name ?: url.substringAfterLast('/'), url, logo, group, ua ?: listUa, ref, id)
+                    name = null; logo = null; group = ""; ua = null; ref = null; id = null
                 }
             }
         }
-        return out
+        return Parsed(out, epg)
+    }
+
+    /** Channels written as an M3U list (logos, groups, guide ids and headers kept). */
+    fun toM3u(channels: List<Channel>, epgUrls: List<String> = emptyList()): String = buildString {
+        append("#EXTM3U")
+        if (epgUrls.isNotEmpty()) append(" url-tvg=\"").append(epgUrls.joinToString(",")).append('"')
+        append('\n')
+        channels.forEach { c ->
+            append("#EXTINF:-1")
+            c.tvgId?.let { append(" tvg-id=\"").append(it.replace("\"", "")).append('"') }
+            c.logo?.let { append(" tvg-logo=\"").append(it.replace("\"", "")).append('"') }
+            if (c.group.isNotBlank()) append(" group-title=\"").append(c.group.replace("\"", "")).append('"')
+            append(',').append(c.name.replace('\n', ' ')).append('\n')
+            c.ua?.let { append("#EXTVLCOPT:http-user-agent=").append(it).append('\n') }
+            c.referer?.let { append("#EXTVLCOPT:http-referrer=").append(it).append('\n') }
+            append(c.url).append('\n')
+        }
+    }
+
+    /** Adds channels to one of your lists (a channel already in it is not added twice). Returns how many were added. */
+    fun addTo(ctx: Context, target: Source, add: List<Channel>): Int {
+        val f = cache(ctx, target.id)
+        val now = if (f.exists()) parse(f.readText(), null) else Parsed(emptyList(), emptyList())
+        val have = now.channels.map { it.url }.toHashSet()
+        val fresh = add.filter { have.add(it.url) }
+        f.writeText(toM3u(now.channels + fresh, now.epgUrls))
+        return fresh.size
+    }
+
+    /**
+     * Removes channels: from your own lists and copied files for good; from a downloaded list they are
+     * hidden (a refresh would bring them back otherwise). [restoreHidden] shows them again.
+     */
+    fun removeChannels(ctx: Context, s: Source, urls: Set<String>) {
+        if (s.isLocal) {
+            val f = cache(ctx, s.id)
+            val now = parse(f.readText(), null)
+            f.writeText(toM3u(now.channels.filter { it.url !in urls }, now.epgUrls))
+        } else {
+            hiddenPrefs(ctx).edit().putStringSet(s.id, hidden(ctx, s.id) + urls).apply()
+        }
+    }
+
+    fun hiddenCount(ctx: Context, id: String) = hidden(ctx, id).size
+    fun restoreHidden(ctx: Context, id: String) = hiddenPrefs(ctx).edit().remove(id).apply()
+    private fun hiddenPrefs(ctx: Context) = ctx.getSharedPreferences("iptv-hidden", Context.MODE_PRIVATE)
+    private fun hidden(ctx: Context, id: String): Set<String> = hiddenPrefs(ctx).getStringSet(id, emptySet()).orEmpty()
+
+    /** Writes channels as an M3U file where you chose (name of your choice). */
+    fun export(ctx: Context, to: Uri, channels: List<Channel>, epgUrls: List<String>) {
+        ctx.contentResolver.openOutputStream(to, "wt")!!.use { it.write(toM3u(channels, epgUrls).toByteArray(Charsets.UTF_8)) }
     }
 
     // favourites (by link)

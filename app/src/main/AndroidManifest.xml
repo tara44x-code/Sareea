@@ -145,6 +145,20 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:supportsPictureInPicture="true" />
 
+        <!-- Records live channels / stream links -->
+        <service
+            android:name=".service.RecordService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <receiver
+            android:name=".service.RecordAlarm"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- "Open with" for videos and music: passes the file to the SDM player -->
         <activity
             android:name=".ui.OpenWithActivity"

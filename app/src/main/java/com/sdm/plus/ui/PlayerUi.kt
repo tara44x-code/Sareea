@@ -42,6 +42,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Bedtime
@@ -126,8 +131,8 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class Drag { NONE, SEEK, BRIGHT, VOLUME, PINCH }
-private enum class Panel { NONE, AUDIO, SUBS, SPEED, STYLE, SLEEP, ONLINE, INFO, EQ }
+private enum class Drag { NONE, SEEK, BRIGHT, VOLUME, PINCH, CHANNEL }
+private enum class Panel { NONE, AUDIO, SUBS, SPEED, STYLE, SLEEP, ONLINE, INFO, EQ, CHANNELS }
 
 fun fmtTime(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
@@ -237,6 +242,7 @@ fun PlayerScreen(a: PlayerActivity) {
                         var seekTarget = 0L
                         var pinchStart = 0f
                         var zoomStart = 1f
+                        var chanStep = 0
                         while (true) {
                             val ev = awaitPointerEvent()
                             val pressed = ev.changes.filter { it.pressed }
@@ -261,7 +267,8 @@ fun PlayerScreen(a: PlayerActivity) {
                                 // Ignore swipes from the very top/bottom (system bars).
                                 if (start.y < size.height * 0.06f || start.y > size.height * 0.94f) break
                                 mode = when {
-                                    abs(dx) > abs(dy) -> Drag.SEEK
+                                    // Live TV: sideways changes the channel (nothing to seek in a live stream).
+                                    abs(dx) > abs(dy) -> if (a.iptvMode && a.channelNames.size > 1) Drag.CHANNEL else Drag.SEEK
                                     start.x < size.width / 2f -> Drag.BRIGHT
                                     else -> Drag.VOLUME
                                 }
@@ -280,6 +287,18 @@ fun PlayerScreen(a: PlayerActivity) {
                                     val sign = if (delta >= 0) "+" else "−"
                                     showOsd(null, "$sign${fmtTime(abs(delta))}\n${fmtTime(seekTarget)} / ${fmtTime(a.duration)}", hideAfter = 900)
                                 }
+                                Drag.CHANNEL -> {
+                                    // Past a quarter of the screen: left → next channel, right → previous.
+                                    chanStep = if (abs(dx) < size.width * 0.22f) 0 else if (dx < 0) 1 else -1
+                                    val names = a.channelNames
+                                    val target = Math.floorMod(a.channelIdx + chanStep, names.size)
+                                    showOsd(
+                                        Icons.Filled.LiveTv,
+                                        if (chanStep == 0) (if (dx < 0) "⟵ " else "") + names.getOrElse(a.channelIdx) { "" } + (if (dx > 0) " ⟶" else "")
+                                        else "${target + 1}. ${names[target]}",
+                                        hideAfter = 900,
+                                    )
+                                }
                                 Drag.BRIGHT -> {
                                     val v = (startValue - dy / (size.height * 0.8f)).coerceIn(0f, 1f)
                                     a.setBrightness(v)
@@ -295,6 +314,7 @@ fun PlayerScreen(a: PlayerActivity) {
                             ev.changes.forEach { it.consume() }
                         }
                         if (mode == Drag.SEEK) a.player.seekTo(seekTarget)
+                        if (mode == Drag.CHANNEL && chanStep != 0) a.channelBy(chanStep)
                     }
                 },
         )
@@ -360,7 +380,22 @@ fun PlayerScreen(a: PlayerActivity) {
                 // Top: back, title, tracks, more
                 Row(Modifier.fillMaxWidth().align(Alignment.TopStart).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { a.leave() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
-                    Text(a.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.weight(1f)) {
+                        Text(a.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        // Live TV: what is on now (program guide)
+                        if (a.iptvMode) EpgLine(a)
+                    }
+                    if (a.iptvMode) {
+                        IconButton(onClick = { panel = Panel.CHANNELS; poke() }) { Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.iptv_channels), tint = Color.White) }
+                        if (a.hasLastChannel()) IconButton(onClick = { a.backChannel(); poke() }) { Icon(Icons.Filled.SwapHoriz, stringResource(R.string.iptv_last), tint = Color.White) }
+                    }
+                    if (a.isLive || a.iptvMode) {
+                        @Suppress("UNUSED_VARIABLE") val v = com.sdm.plus.service.RecordService.version.intValue
+                        val rec = com.sdm.plus.service.RecordService.active.values.any { it.url == a.currentUrl() }
+                        IconButton(onClick = { a.toggleRecord(); poke() }) {
+                            Icon(if (rec) Icons.Filled.Stop else Icons.Filled.FiberManualRecord, stringResource(R.string.rec_title), tint = if (rec) Color.Red else Color(0xFFFF5A6E))
+                        }
+                    }
                     if (a.audioOnly) {
                         val vctx = androidx.compose.ui.platform.LocalContext.current
                         IconButton(onClick = {
@@ -458,6 +493,7 @@ fun PlayerScreen(a: PlayerActivity) {
     when (panel) {
         Panel.NONE -> {}
         Panel.EQ -> EqualizerDialog(a, close)
+        Panel.CHANNELS -> ChannelsDialog(a, close)
         Panel.AUDIO -> TrackDialog(a, C.TRACK_TYPE_AUDIO, close)
         Panel.SUBS -> SubtitleDialog(a, close, onStyle = { panel = Panel.STYLE }, onOnline = { panel = Panel.ONLINE })
         Panel.SPEED -> SpeedDialog(a, close)
@@ -479,6 +515,51 @@ fun PlayerScreen(a: PlayerActivity) {
             confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.ok)) } },
         )
     }
+}
+
+/** Now / next on the current channel, refreshed every half minute. */
+@Composable
+private fun EpgLine(a: PlayerActivity) {
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); tick++ } }
+    val (now, next) = remember(a.channelIdx, tick) { com.sdm.plus.player.Epg.nowNext(a.currentUrl()) }
+    val hm = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()) }
+    if (now == null && next == null) return
+    Text(
+        listOfNotNull(
+            now?.let { "▶ ${it.title} (${hm.format(java.util.Date(it.start))}–${hm.format(java.util.Date(it.stop))})" },
+            next?.let { "⏭ ${hm.format(java.util.Date(it.start))} ${it.title}" },
+        ).joinToString("   "),
+        color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** The channels of the list, the current one marked; tap to switch without leaving the player. */
+@Composable
+private fun ChannelsDialog(a: PlayerActivity, close: () -> Unit) {
+    val names = a.channelNames
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (a.channelIdx - 3).coerceAtLeast(0))
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(R.string.iptv_channels)) },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(state = state, modifier = Modifier.heightIn(max = 420.dp)) {
+                items(names.size) { i ->
+                    val cur = i == a.channelIdx
+                    val (now, _) = remember(i) { com.sdm.plus.player.Epg.nowNext(a.itemUrl(i)) }
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .background(if (cur) Neon.Violet.copy(alpha = 0.25f) else Color.Transparent)
+                            .clickable { a.playChannel(i); close() }.padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text("${i + 1}. ${names[i]}", color = if (cur) Neon.Cyan else Color.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        now?.let { Text(it.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.ok)) } },
+    )
 }
 
 private fun fmtSpeed(s: Float) = if (s % 1f == 0f) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
