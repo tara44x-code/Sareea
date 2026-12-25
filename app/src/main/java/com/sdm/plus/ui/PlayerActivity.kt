@@ -345,6 +345,7 @@ class PlayerActivity : ComponentActivity() {
             // Opened from the notification or the widget: show what is playing now.
             if (player.mediaItemCount > 0 && PlayerHolder.items.isNotEmpty()) {
                 items = PlayerHolder.items
+                single = PlayerHolder.single; base = PlayerHolder.base
                 isPlaying = player.isPlaying
                 tracks = player.currentTracks
                 listener.onTracksChanged(player.currentTracks)
@@ -366,7 +367,14 @@ class PlayerActivity : ComponentActivity() {
         autoSubs(index, now = true)
         val start = if (restorePos >= 0) restorePos else prefs.position(items[index].uri)
         resumedAt = if (restorePos < 0 && start > 0) start else 0
-        player.setMediaItems(items.indices.map { build(it) }, index, start.coerceAtLeast(0))
+        // A long list (IPTV: thousands of channels) handed to the player at once fills the memory
+        // (the app closed with OutOfMemoryError): then the player gets only the current item, and
+        // next / previous / channel change load the next one.
+        single = iptvMode || items.size > SINGLE_FROM
+        base = index
+        PlayerHolder.single = single; PlayerHolder.base = base
+        if (single) player.setMediaItem(build(index), start.coerceAtLeast(0))
+        else player.setMediaItems(items.indices.map { build(it) }, index, start.coerceAtLeast(0))
         player.shuffleModeEnabled = intent.getBooleanExtra(EXTRA_SHUFFLE, false)
         player.prepare()
         player.play()
@@ -431,7 +439,7 @@ class PlayerActivity : ComponentActivity() {
             main.post {
                 if (isDestroyed || items.getOrNull(i)?.uri != item.uri) return@post
                 addedSubs.getOrPut(i) { mutableListOf() }.addAll(found)
-                if (player.currentMediaItemIndex == i) rebuildCurrent()
+                if (cur() == i) rebuildCurrent()
             }
         }.start()
     }
@@ -447,7 +455,7 @@ class PlayerActivity : ComponentActivity() {
             ?: sure.firstOrNull { s -> s.lang == "ar" }
             ?: sure.firstOrNull()?.takeIf { _ -> sure.all { s -> s.lang == null } }
         val configs = all.mapNotNull { s ->
-            val uri = if (subDelayMs != 0L && i == player.currentMediaItemIndex) shifted(s) ?: return@mapNotNull null else Uri.parse(s.uri)
+            val uri = if (subDelayMs != 0L && i == cur()) shifted(s) ?: return@mapNotNull null else Uri.parse(s.uri)
             MediaItem.SubtitleConfiguration.Builder(uri)
                 .setMimeType(
                     when {
@@ -484,10 +492,11 @@ class PlayerActivity : ComponentActivity() {
 
     /** Rebuilds the current video's subtitles (after adding one or changing the delay) without losing the place. */
     private fun rebuildCurrent() {
-        val i = player.currentMediaItemIndex
+        val i = cur()
         val pos = player.currentPosition
         val playing = player.playWhenReady
-        player.setMediaItems(items.indices.map { build(it) }, i, pos)
+        if (single) player.setMediaItem(build(i), pos)
+        else player.setMediaItems(items.indices.map { build(it) }, i, pos)
         player.prepare()
         player.playWhenReady = playing
     }
@@ -534,7 +543,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Adds a subtitle to the current video and shows it. */
     fun addSubtitle(s: SubSrc) {
-        val i = player.currentMediaItemIndex
+        val i = cur()
         addedSubs.getOrPut(i) { mutableListOf() }.add(s)
         pendingSubLabel = labelFor(s)
         rebuildCurrent()
@@ -569,7 +578,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Film name for the online subtitle search ("Drishyam.The.Conclusion.2026.1080p.mkv" → "Drishyam The Conclusion 2026"). */
     fun searchName(): String {
-        val t = items.getOrNull(player.currentMediaItemIndex)?.title ?: title
+        val t = items.getOrNull(cur())?.title ?: title
         var n = t.substringBeforeLast('.').takeIf { t.substringAfterLast('.', "").length in 2..4 } ?: t
         n = n.replace(Regex("[._]+"), " ")
         n = n.replace(Regex("(?i)\\b(1080p|720p|480p|2160p|4k|x264|x265|hevc|web-?dl|webrip|bluray|brrip|hdrip|aac|ddp?5\\.1|h264|h265)\\b.*"), "")
@@ -609,7 +618,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (subDelayMs != 0L) subDelayMs = 0
                 zoom = 1f
-                autoSubs(player.currentMediaItemIndex, now = false)
+                autoSubs(cur(), now = false)
             }
             refreshMeta()
             if (audioOnly) loadLyrics()
@@ -658,6 +667,8 @@ class PlayerActivity : ComponentActivity() {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
+            // One item at a time: at the end go on to the next one (not live TV; not "stop after this one").
+            if (state == Player.STATE_ENDED && single && !iptvMode && sleepAt != -1L && base < items.lastIndex) main.post { next() }
             if (state == Player.STATE_ENDED && sleepAt == -1L) sleepAt = 0
         }
 
@@ -685,13 +696,13 @@ class PlayerActivity : ComponentActivity() {
     /** Times the current link was connected again after it dropped (reset when it plays). */
     private var reconnects = 0
 
-    private fun isOnline(): Boolean = (items.getOrNull(player.currentMediaItemIndex)?.uri ?: "").let { it.startsWith("http://") || it.startsWith("https://") }
+    private fun isOnline(): Boolean = (items.getOrNull(cur())?.uri ?: "").let { it.startsWith("http://") || it.startsWith("https://") }
 
     private fun refreshMeta() {
-        title = items.getOrNull(player.currentMediaItemIndex)?.title.orEmpty()
-        hasNext = player.hasNextMediaItem()
-        hasPrev = player.hasPreviousMediaItem()
-        channelIdx = player.currentMediaItemIndex
+        title = items.getOrNull(cur())?.title.orEmpty()
+        hasNext = if (single) base < items.lastIndex else player.hasNextMediaItem()
+        hasPrev = if (single) base > 0 || player.currentPosition > 3000 else player.hasPreviousMediaItem()
+        channelIdx = cur()
         isLive = iptvMode || player.isCurrentMediaItemLive
     }
 
@@ -704,22 +715,42 @@ class PlayerActivity : ComponentActivity() {
     private var lastChannel = -1
 
     val channelNames: List<String> get() = items.map { it.title }
-    fun currentUrl(): String = items.getOrNull(player.currentMediaItemIndex)?.uri.orEmpty()
+    fun currentUrl(): String = items.getOrNull(cur())?.uri.orEmpty()
     fun itemUrl(i: Int): String = items.getOrNull(i)?.uri.orEmpty()
-    fun hasLastChannel() = lastChannel in items.indices && lastChannel != player.currentMediaItemIndex
+    fun hasLastChannel() = lastChannel in items.indices && lastChannel != cur()
 
     fun playChannel(i: Int) {
         if (i !in items.indices) return
-        val cur = player.currentMediaItemIndex
-        if (i == cur) return
-        lastChannel = cur
-        player.seekToDefaultPosition(i)
+        val now = cur()
+        if (i == now) return
+        lastChannel = now
+        playAt(i)
+    }
+
+    // ------------------------------------------------------------------ one item at a time (long lists)
+
+    private var single = false
+    private var base = 0
+    /** The item playing now, in [items]. */
+    private fun cur(): Int = if (single) base else player.currentMediaItemIndex
+
+    /** Plays item [i] of the list (one item at a time, or a jump in the player's list). */
+    private fun playAt(i: Int) {
+        if (i !in items.indices) return
+        if (!single) { player.seekToDefaultPosition(i); player.prepare(); player.play(); return }
+        saveCurrentPosition()
+        base = i; PlayerHolder.base = i
+        subDelayMs = 0
+        autoSubs(i, now = true)
+        val start = if (iptvMode) 0L else prefs.position(items[i].uri)
+        player.setMediaItem(build(i), start)
         player.prepare(); player.play()
+        refreshMeta()
     }
 
     fun channelBy(step: Int) {
         if (items.size < 2) return
-        playChannel(Math.floorMod(player.currentMediaItemIndex + step, items.size))
+        playChannel(Math.floorMod(cur() + step, items.size))
     }
 
     fun backChannel() { if (hasLastChannel()) playChannel(lastChannel) }
@@ -758,8 +789,24 @@ class PlayerActivity : ComponentActivity() {
 
     fun seekBy(ms: Long) = player.seekTo((player.currentPosition + ms).coerceIn(0, duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
 
-    fun next() { saveCurrentPosition(); player.seekToNextMediaItem() }
-    fun previous() { saveCurrentPosition(); player.seekToPreviousMediaItem() }
+    fun next() {
+        if (single) {
+            // (shuffle in a very long music list: a random one)
+            if (!iptvMode && player.shuffleModeEnabled && items.size > 1) { lastChannel = base; playAt((items.indices - base).random()); return }
+            if (base < items.lastIndex) { lastChannel = base; playAt(base + 1) }
+            return
+        }
+        saveCurrentPosition(); player.seekToNextMediaItem()
+    }
+    fun previous() {
+        if (single) {
+            // Like other players: back to the start first, the item before only near its start.
+            if (!iptvMode && player.currentPosition > 3000) player.seekTo(0)
+            else if (base > 0) { lastChannel = base; playAt(base - 1) }
+            return
+        }
+        saveCurrentPosition(); player.seekToPreviousMediaItem()
+    }
 
     fun setSpeedTo(s: Float) {
         player.playbackParameters = PlaybackParameters(s)
@@ -959,6 +1006,8 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_SHUFFLE = "shuffle"
         const val EXTRA_HANDOFF = "handoff"
         const val EXTRA_LIVE = "live"
+        /** From this many items the player gets one at a time. */
+        private const val SINGLE_FROM = 2000
         @Volatile private var handoff: List<PlayItem>? = null
 
         fun canPlay(name: String, category: String? = null): Boolean =

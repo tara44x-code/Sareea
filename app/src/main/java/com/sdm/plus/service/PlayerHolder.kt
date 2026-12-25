@@ -27,6 +27,9 @@ object PlayerHolder {
     var items: List<PlayItem> = emptyList()
     var eq: android.media.audiofx.Equalizer? = null
     var bassBoost: android.media.audiofx.BassBoost? = null
+    /** Long list: the player holds only item [base] of [items]. */
+    var single = false
+    var base = 0
     /** The player screen is open (then it decides when to stop). */
     @Volatile var screenOpen = false
 
@@ -100,7 +103,7 @@ object PlayerHolder {
             val a = JSONArray()
             items.forEach { a.put(JSONObject().put("uri", it.uri).put("title", it.title)) }
             queueFile(ctx).writeText(
-                JSONObject().put("items", a).put("index", p.currentMediaItemIndex).put("pos", p.currentPosition)
+                JSONObject().put("items", a).put("index", if (single) base else p.currentMediaItemIndex).put("pos", p.currentPosition)
                     .put("shuffle", p.shuffleModeEnabled).toString()
             )
         }
