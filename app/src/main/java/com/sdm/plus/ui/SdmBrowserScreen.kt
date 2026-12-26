@@ -202,6 +202,24 @@ fun SdmBrowserScreen(
         barsVisible = true
     }
 
+    /** A page wants to open another app: asked first. */
+    var leaveAsk by remember { mutableStateOf<Pair<Intent, String>?>(null) }
+    leaveAsk?.let { (intent, label) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { leaveAsk = null },
+            title = { Text(stringResource(R.string.ext_title)) },
+            text = { Text(stringResource(R.string.ext_text, label)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { android.widget.Toast.makeText(context, R.string.no_app_to_open, android.widget.Toast.LENGTH_SHORT).show() }
+                    leaveAsk = null
+                }) { Text(stringResource(R.string.ext_allow)) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { leaveAsk = null }) { Text(stringResource(R.string.ext_deny)) } },
+        )
+    }
+
     fun makeTab(url: String?, private: Boolean, open: Boolean = true): BrowserTab {
         val session = GeckoSession(
             GeckoSessionSettings.Builder()
@@ -248,6 +266,7 @@ fun SdmBrowserScreen(
             onPageDone = { refreshing = false },
             onLocation = { url -> if (isCurrent(tab)) address = url },
             caughtMsg = caughtMsg,
+            askExternal = { intent, label -> leaveAsk = intent to label },
         )
         if (open) {
             session.open(GeckoEngine.runtime(context))
@@ -760,6 +779,7 @@ private fun setupTab(
     onPageDone: () -> Unit,
     onLocation: (String) -> Unit,
     caughtMsg: String,
+    askExternal: (Intent, String) -> Unit = { _, _ -> },
 ) {
     fun hostOf(url: String?) = runCatching { Uri.parse(url).host?.lowercase()?.removePrefix("www.") }.getOrNull()
     val session = tab.session
@@ -793,17 +813,13 @@ private fun setupTab(
                     val intent = runCatching { Intent.parseUri(u, Intent.URI_INTENT_SCHEME) }.getOrNull()
                     val fallback = intent?.getStringExtra("browser_fallback_url")
                     if (fallback != null && fallback.startsWith("http")) session.loadUri(fallback)
-                    else if (request.hasUserGesture && intent != null) runCatching {
-                        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
+                    else if (intent != null) ExternalLinks.handle(context, intent, request.hasUserGesture, session, askExternal)
                     GeckoResult.deny()
                 }
                 // Add-on pages (uBlock Origin settings) are part of the engine: open them here.
                 u.startsWith("moz-extension:") || u.startsWith("resource:") -> GeckoResult.allow()
                 !u.startsWith("http") && !u.startsWith("about:") && !u.startsWith("data:") && !u.startsWith("blob:") -> {
-                    if (request.hasUserGesture) runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
+                    ExternalLinks.handle(context, Intent(Intent.ACTION_VIEW, Uri.parse(u)), request.hasUserGesture, session, askExternal)
                     GeckoResult.deny()
                 }
                 else -> GeckoResult.allow()
@@ -911,4 +927,49 @@ private fun TabsOverlay(
             }
         }
     }
+}
+
+
+/**
+ * Links that would leave the SDM browser for another app (intent:, market:, app schemes):
+ * never without a tap; another browser → the page opens here instead; store links from pages are
+ * dropped (they are ads); phone / mail / SMS open directly; anything else is asked first.
+ */
+object ExternalLinks {
+    fun handle(context: android.content.Context, raw: Intent, gesture: Boolean, session: GeckoSession, ask: (Intent, String) -> Unit) {
+        if (!gesture) return // a page may not open apps by itself
+        // A page must not reach parts of SDM+ or other apps that are not meant for links.
+        val intent = Intent(raw).apply {
+            component = null; selector = null
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            if (action == null) action = Intent.ACTION_VIEW
+        }
+        val data = intent.data
+        val scheme = data?.scheme?.lowercase().orEmpty()
+        val pm = context.packageManager
+        if (scheme == "market" || intent.`package` == "com.android.vending") {
+            android.widget.Toast.makeText(context, R.string.ext_store_blocked, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (scheme in setOf("tel", "mailto", "sms", "smsto", "geo")) {
+            runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return
+        }
+        val target = intent.`package` ?: runCatching { pm.resolveActivity(intent, 0)?.activityInfo?.packageName }.getOrNull()
+        // Another browser (e.g. an ad that opens Opera): open its page here.
+        if (target != null && isBrowser(context, target)) {
+            if (scheme == "http" || scheme == "https") session.loadUri(data.toString())
+            else android.widget.Toast.makeText(context, R.string.ext_browser_blocked, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val label = target?.let { p -> runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrNull() ?: p }
+            ?: scheme.ifBlank { "?" }
+        ask(intent, label)
+    }
+
+    private fun isBrowser(context: android.content.Context, pkg: String): Boolean = runCatching {
+        if (pkg == context.packageName) return false
+        context.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE), 0)
+            .any { it.activityInfo.packageName == pkg }
+    }.getOrDefault(false) || pkg.contains("browser") || pkg.contains("opera") || pkg.contains("chrome")
 }

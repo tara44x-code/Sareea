@@ -519,4 +519,10 @@
     <string name="rec_planned">المجدولة</string>
     <string name="rec_min_n">%d دقيقة</string>
     <string name="rec_where">التسجيلات تنحفظ بـ Download/SDM/Recordings وتطلع بشاشة الفيديوهات.</string>
+    <string name="ext_title">تفتح تطبيق ثاني؟</string>
+    <string name="ext_text">هاي الصفحة تريد تفتح %s.</string>
+    <string name="ext_allow">افتحه</string>
+    <string name="ext_deny">لا</string>
+    <string name="ext_store_blocked">انمنع: الصفحة حاولت تفتح المتجر (إعلان)</string>
+    <string name="ext_browser_blocked">انمنع: الصفحة حاولت تفتح متصفح ثاني</string>
 </resources>

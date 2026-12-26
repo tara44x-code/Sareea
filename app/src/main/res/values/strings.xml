@@ -519,4 +519,10 @@
     <string name="rec_planned">Scheduled</string>
     <string name="rec_min_n">%d min</string>
     <string name="rec_where">Recordings are saved in Download/SDM/Recordings and show in Videos.</string>
+    <string name="ext_title">Open another app?</string>
+    <string name="ext_text">This page wants to open %s.</string>
+    <string name="ext_allow">Open</string>
+    <string name="ext_deny">No</string>
+    <string name="ext_store_blocked">Blocked: the page tried to open the app store (ad)</string>
+    <string name="ext_browser_blocked">Blocked: the page tried to open another browser</string>
 </resources>
