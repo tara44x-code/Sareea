@@ -120,6 +120,8 @@ import java.net.URLEncoder
 
 /** One open page (tab) of the SDM browser. */
 class BrowserTab(val session: GeckoSession, val private: Boolean) {
+    /** Opened by a page (new window): Gecko itself opens this session; until then nobody else may. */
+    var geckoOpens by mutableStateOf(false)
     var url by mutableStateOf("")
     var title by mutableStateOf("")
     var progress by mutableIntStateOf(0)
@@ -216,7 +218,23 @@ fun SdmBrowserScreen(
                 // Links that open a new window: a new tab of the same kind (ad pop-ups are dropped).
                 if (appSettings.adBlock && AdBlocker.isAd(Uri.parse(uri).host)) null
                 else makeTab(null, tab.private, open = false).also { t ->
-                    tabs.add(t); currentIndex = tabs.lastIndex; GeckoCapture.reset()
+                    // Gecko opens the new session after this returns; opening it ourselves first makes
+                    // Gecko close the app ("Must use an unopened GeckoSession"). Switch to it once open.
+                    t.geckoOpens = true
+                    tabs.add(t)
+                    val h = android.os.Handler(android.os.Looper.getMainLooper())
+                    var tries = 0
+                    h.post(object : Runnable {
+                        override fun run() {
+                            if (t !in tabs) return
+                            if (t.session.isOpen) {
+                                t.geckoOpens = false
+                                attachPageSafe(t)
+                                currentIndex = tabs.indexOf(t); GeckoCapture.reset()
+                            } else if (++tries < 60) h.postDelayed(this, 50)
+                            else { tabs.remove(t) } // never opened by Gecko: drop it
+                        }
+                    })
                 }.session
             },
             onClose = { t ->
@@ -569,7 +587,7 @@ fun SdmBrowserScreen(
                             ?: return@AndroidView
                         val t = cur
                         val s = t?.session
-                        if (s != null && gv.session !== s) {
+                        if (s != null && gv.session !== s && !t.geckoOpens) {
                             runCatching {
                                 if (gv.session != null) gv.releaseSession()
                                 // A tab opened by a page link may not be open yet.
