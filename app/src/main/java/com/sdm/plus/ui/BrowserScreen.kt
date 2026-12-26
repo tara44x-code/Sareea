@@ -162,6 +162,23 @@ fun BrowserScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    /** A page wants to open another app: asked first. */
+    var leaveAsk by remember { mutableStateOf<Pair<Intent, String>?>(null) }
+    leaveAsk?.let { (intent, label) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { leaveAsk = null },
+            title = { Text(stringResource(R.string.ext_title)) },
+            text = { Text(stringResource(R.string.ext_text, label)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { android.widget.Toast.makeText(context, R.string.no_app_to_open, android.widget.Toast.LENGTH_SHORT).show() }
+                    leaveAsk = null
+                }) { Text(stringResource(R.string.ext_allow)) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { leaveAsk = null }) { Text(stringResource(R.string.ext_deny)) } },
+        )
+    }
     val clipboard = LocalClipboardManager.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -573,15 +590,12 @@ fun BrowserScreen(
                                             view.loadUrl(fallback)
                                             return true
                                         }
-                                        if (request.hasGesture() && intent != null) runCatching {
-                                            ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        }
+                                        // Another app: asked first; another browser (ads opening Opera) → here.
+                                        if (intent != null) ExternalLinks.handle(ctx, intent, request.hasGesture(), { view.loadUrl(it) }) { i, l -> leaveAsk = i to l }
                                         return true
                                     }
-                                    // market://, tel:, mailto: … only when the user actually tapped something.
-                                    if (request.hasGesture()) runCatching {
-                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, request.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                    }
+                                    // market:// is dropped (ads), tel:, mailto: open; other apps are asked first.
+                                    ExternalLinks.handle(ctx, Intent(Intent.ACTION_VIEW, request.url), request.hasGesture(), { view.loadUrl(it) }) { i, l -> leaveAsk = i to l }
                                     return true
                                 }
                                 if (TorrentSupport.isTorrentLink(u)) {

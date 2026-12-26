@@ -936,7 +936,10 @@ private fun TabsOverlay(
  * dropped (they are ads); phone / mail / SMS open directly; anything else is asked first.
  */
 object ExternalLinks {
-    fun handle(context: android.content.Context, raw: Intent, gesture: Boolean, session: GeckoSession, ask: (Intent, String) -> Unit) {
+    fun handle(context: android.content.Context, raw: Intent, gesture: Boolean, session: GeckoSession, ask: (Intent, String) -> Unit) =
+        handle(context, raw, gesture, { session.loadUri(it) }, ask)
+
+    fun handle(context: android.content.Context, raw: Intent, gesture: Boolean, openHere: (String) -> Unit, ask: (Intent, String) -> Unit) {
         if (!gesture) return // a page may not open apps by itself
         // A page must not reach parts of SDM+ or other apps that are not meant for links.
         val intent = Intent(raw).apply {
@@ -958,7 +961,7 @@ object ExternalLinks {
         val target = intent.`package` ?: runCatching { pm.resolveActivity(intent, 0)?.activityInfo?.packageName }.getOrNull()
         // Another browser (e.g. an ad that opens Opera): open its page here.
         if (target != null && isBrowser(context, target)) {
-            if (scheme == "http" || scheme == "https") session.loadUri(data.toString())
+            if (scheme == "http" || scheme == "https") openHere(data.toString())
             else android.widget.Toast.makeText(context, R.string.ext_browser_blocked, android.widget.Toast.LENGTH_SHORT).show()
             return
         }
